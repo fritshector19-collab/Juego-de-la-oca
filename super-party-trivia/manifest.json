@@ -1,0 +1,20 @@
+{
+  "name": "Super Party Trivia: Tablero & Minijuegos",
+  "short_name": "Super Trivia",
+  "description": "Trivia familiar tipo Mario Party con tablero animado y minijuegos en tiempo real",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0284C7",
+  "theme_color": "#0284C7",
+  "orientation": "any",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

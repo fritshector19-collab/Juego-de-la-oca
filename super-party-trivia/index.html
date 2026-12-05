@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Super Party Trivia | Tablero &amp; Minijuegos</title>
+  <meta name="description" content="Trivia familiar tipo Mario Party con tablero animado y minijuegos en tiempo real" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0284C7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%B2%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="questions.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body class="theme-day">
+
+  <!-- DECORACIÓN ANIMADA DE FONDO -->
+  <div class="sky-clouds" aria-hidden="true">
+    <div class="cloud c1">☁️</div>
+    <div class="cloud c2">☁️</div>
+    <div class="cloud c3">⭐</div>
+    <div class="cloud c4">☁️</div>
+    <div class="night-stars"></div>
+  </div>
+
+  <!-- AVISO DE CONFIGURACIÓN / CONEXIÓN -->
+  <div id="fb-config-alert" class="alert-banner hidden"></div>
+
+  <!-- BARRA SUPERIOR ARCADE -->
+  <header id="top-hud" class="arcade-hud hidden">
+    <div class="hud-left">
+      <span class="badge-star">⭐ SUPER PARTY TRIVIA</span>
+      <span id="hud-room-pin" class="badge-pin">SALA: ----</span>
+    </div>
+    <div class="hud-right">
+      <button id="btn-sound-toggle" class="btn btn-white btn-sm" title="Sonido">🔊</button>
+      <button id="btn-theme-toggle" class="btn btn-white btn-sm" title="Día / Noche">🌙</button>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- PANTALLA 0: PORTADA CARTOON -->
+    <section id="view-landing" class="view active">
+      <div class="cartoon-card hero-box text-center">
+        <div class="bounce-emblem">🎲⭐🏆</div>
+        <span class="pill-tag">EDICIÓN FAMILIAR • PREESCOLAR A MAESTRÍA</span>
+        <h1 class="cartoon-title mt-05">Super Party Trivia</h1>
+        <p class="text-muted mt-05">Tablero mágico de 40 casillas, robo de casillas, más de 1,000 preguntas en 6 niveles y minijuegos para todos.</p>
+
+        <div class="stack-buttons mt-2">
+          <button id="btn-open-board" class="btn btn-gold btn-lg btn-block push-btn">
+            📺 Abrir Tablero Principal (TV / Tablet)
+          </button>
+          <button id="btn-open-join" class="btn btn-blue btn-lg btn-block push-btn">
+            📱 Unirse como Jugador (Celular)
+          </button>
+        </div>
+
+        <div class="mt-1">
+          <button id="btn-landing-theme" class="btn btn-ghost btn-sm">🌓 Cambiar Día / Noche Estrellada</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANTALLA 1A: REGISTRO EN CELULAR (AVATAR + NIVEL) -->
+    <section id="view-mobile-join" class="view hidden">
+      <div class="cartoon-card">
+        <span class="pill-tag">CREA TU PERSONAJE</span>
+        <h2 class="cartoon-title mt-05">📱 Únete al Tablero</h2>
+
+        <div class="form-group mt-1">
+          <label for="input-pin">Código de Sala (4 dígitos)</label>
+          <input type="text" id="input-pin" maxlength="4" placeholder="Ej. 1234" inputmode="numeric" autocomplete="off" />
+        </div>
+
+        <div class="form-group mt-1">
+          <label for="input-name">Tu Nombre o Apodo</label>
+          <input type="text" id="input-name" maxlength="16" placeholder="Ej. Súper Sofía" autocomplete="off" />
+        </div>
+
+        <div class="form-group mt-1">
+          <label for="select-level">Tu Nivel de Preguntas (Justo para tu edad):</label>
+          <select id="select-level">
+            <option value="preescolar">🧸 Preescolar (3 a 5 años)</option>
+            <option value="primaria" selected>🎒 Primaria (6 a 12 años)</option>
+            <option value="secundaria">📘 Secundaria (12 a 15 años)</option>
+            <option value="preparatoria">🎓 Preparatoria (15 a 18 años)</option>
+            <option value="universidad">🏛️ Universidad (Adultos)</option>
+            <option value="maestria">🧠 Maestría (Nivel Experto)</option>
+          </select>
+        </div>
+
+        <div class="form-group mt-1">
+          <label>Elige tu Avatar Caricatura:</label>
+          <div id="avatar-picker-grid" class="avatar-grid mt-05"></div>
+        </div>
+
+        <button id="btn-submit-join" class="btn btn-green btn-lg btn-block push-btn mt-1">
+          🚀 ¡Entrar a la Partida!
+        </button>
+        <button id="btn-join-back" class="btn btn-ghost btn-sm btn-block mt-1">⬅️ Volver</button>
+      </div>
+    </section>
+
+    <!-- PANTALLA 1B: LOBBY EN TABLERO PRINCIPAL -->
+    <section id="view-board-lobby" class="view hidden">
+      <div class="lobby-layout">
+        <div class="cartoon-card text-center">
+          <span class="badge-pin-lg" id="board-pin-label">SALA: ----</span>
+          <p class="text-muted text-sm mt-05">Escanea con tu celular (Jugadores ilimitados)</p>
+          <div id="qr-container" class="qr-box mt-1"></div>
+          <p id="board-share-url" class="url-mini mt-05"></p>
+        </div>
+
+        <div class="cartoon-card">
+          <div class="flex-between">
+            <h2 class="cartoon-title">🎭 Jugadores Listos (<span id="lobby-count">0</span>)</h2>
+            <span class="pill-tag">SIN LÍMITE</span>
+          </div>
+          <div id="lobby-roster" class="roster-grid mt-1"></div>
+
+          <button id="btn-start-game" class="btn btn-green btn-lg btn-block push-btn mt-2" disabled>
+            🏁 ¡Comenzar Super Party Trivia!
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANTALLA 1C: ESPERA EN CELULAR -->
+    <section id="view-mobile-lobby-wait" class="view hidden">
+      <div class="cartoon-card text-center">
+        <div id="my-avatar-preview" class="big-avatar-bounce">🦁</div>
+        <h2 id="my-name-preview" class="cartoon-title">---</h2>
+        <span id="my-level-badge" class="pill-tag mt-05">---</span>
+        <p class="text-muted mt-1">Mira la pantalla principal. Esperando a que inicien la partida...</p>
+      </div>
+    </section>
+
+    <!-- PANTALLA 2: TABLERO ANIMADO PRINCIPAL (TV / TABLET) -->
+    <section id="view-board-game" class="view hidden">
+
+      <!-- ESTADO SUPERIOR DE RONDA -->
+      <div class="cartoon-card mb-1">
+        <div class="flex-between flex-wrap gap-05">
+          <div>
+            <span class="pill-tag" id="board-phase-tag">RONDA 1 • TRIVIA</span>
+            <h2 id="board-status-title" class="cartoon-title mt-05">¡Respondan en sus celulares!</h2>
+          </div>
+          <div class="timer-arcade" id="board-timer">00:20</div>
+        </div>
+
+        <!-- LISTA DE PENDIENTES / MINIJUEGO -->
+        <div id="board-live-feed" class="mt-1"></div>
+
+        <!-- BOTÓN CONTROL MANUAL ENTRE RONDAS -->
+        <div id="board-next-controls" class="hidden mt-1">
+          <div class="grid-2">
+            <button id="btn-board-next-step" class="btn btn-gold btn-lg push-btn">➡️ Continuar</button>
+            <button id="btn-board-wipe" class="btn btn-red btn-sm push-btn">🛑 Terminar y Limpiar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TABLERO DE 40 CASILLAS TIPO MARIO PARTY / OCA -->
+      <div class="cartoon-card board-wrapper">
+        <div class="board-legend mb-1">
+          <span>🏁 1 Salida</span>
+          <span>⭐ Estrella (+2)</span>
+          <span>🏴‍☠️ Robar Casillas</span>
+          <span>🟢 Tubería</span>
+          <span>🎁 Sorpresa</span>
+          <span>🍌 Trampa (-3)</span>
+          <span>🏆 40 Meta</span>
+        </div>
+        <div id="game-board-grid" class="serpentine-board"></div>
+      </div>
+
+      <!-- TABLA DE POSICIONES EN VIVO -->
+      <div class="cartoon-card mt-1">
+        <h3 class="cartoon-title">📊 Marcador en Vivo</h3>
+        <div id="board-leaderboard" class="leaderboard-list mt-05"></div>
+      </div>
+    </section>
+
+    <!-- PANTALLA 3: CONTROLES DEL JUGADOR (CELULAR EN PARTIDA) -->
+    <section id="view-mobile-game" class="view hidden">
+
+      <!-- MINI BARRA DE MI FICHA -->
+      <div class="cartoon-card player-mini-hud mb-1">
+        <div class="flex-between">
+          <div><span id="hud-mob-avatar">🦁</span> <strong id="hud-mob-name">---</strong></div>
+          <div>
+            <span class="pill-tag">Casilla <strong id="hud-mob-pos">1</strong>/40</span>
+            <span class="pill-tag">⭐ <strong id="hud-mob-stars">0</strong></span>
+          </div>
+        </div>
+
+        <!-- INVENTARIO DE ÍTEMS MARIO PARTY -->
+        <div id="mob-items-bar" class="items-row hidden mt-05"></div>
+      </div>
+
+      <!-- SUB-VISTA A: PREGUNTA OPCIÓN MÚLTIPLE -->
+      <div id="mob-step-question" class="cartoon-card hidden">
+        <div class="flex-between">
+          <span class="pill-tag" id="mob-q-category">CULTURA GENERAL</span>
+          <span class="pill-tag" id="mob-q-level">PRIMARIA</span>
+        </div>
+        <div class="mob-timer-bar mt-05"><div id="mob-q-timer-fill" class="mob-timer-fill"></div></div>
+        <h3 id="mob-q-text" class="mt-1">---</h3>
+        <div id="mob-q-options" class="stack-buttons mt-1"></div>
+      </div>
+
+      <!-- SUB-VISTA B: ESPERANDO / RESULTADO DE PREGUNTA -->
+      <div id="mob-step-wait" class="cartoon-card text-center hidden">
+        <div id="mob-result-icon" class="big-avatar-bounce">⏳</div>
+        <h2 id="mob-result-title" class="cartoon-title">¡Respuesta Enviada!</h2>
+        <p id="mob-result-desc" class="text-muted mt-05">Esperando a los demás jugadores...</p>
+      </div>
+
+      <!-- SUB-VISTA C: ROBO DE CASILLAS / SELECCIÓN DE RIVAL -->
+      <div id="mob-step-steal" class="cartoon-card hidden">
+        <h2 class="cartoon-title text-center">🏴‍☠️ ¡Casilla Pirata!</h2>
+        <p class="text-center text-muted text-sm mt-05">Elige a qué jugador robarle <strong>3 casillas</strong>:</p>
+        <div id="mob-steal-targets" class="roster-grid mt-1"></div>
+      </div>
+
+      <!-- SUB-VISTA D: MINIJUEGO SIMULTÁNEO PARA TODOS -->
+      <div id="mob-step-minigame" class="cartoon-card text-center hidden">
+        <span class="pill-tag">🎮 ¡MINIJUEGO PARA TODOS!</span>
+        <h2 id="mob-mg-title" class="cartoon-title mt-05">---</h2>
+        <p id="mob-mg-desc" class="text-sm text-muted mt-05">---</p>
+
+        <div id="mob-mg-area" class="mt-1"></div>
+      </div>
+
+    </section>
+
+    <!-- PANTALLA 4: PODIO FINAL (TV / TABLET) -->
+    <section id="view-podium" class="view hidden">
+      <div class="cartoon-card text-center">
+        <span class="pill-tag">🏆 CASTILLO META ALCANZADO</span>
+        <h1 id="podium-title" class="cartoon-title mt-05">¡Tenemos Campeón!</h1>
+        <div id="podium-stage" class="podium-stage mt-2"></div>
+        <div id="podium-list" class="leaderboard-list mt-2"></div>
+        <div class="grid-2 mt-2">
+          <button id="btn-podium-replay" class="btn btn-gold btn-lg push-btn">🔁 Jugar Otra Vez</button>
+          <button id="btn-podium-wipe" class="btn btn-red btn-lg push-btn">🛑 Terminar y Borrar Sala</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- NOTIFICACIONES FLOTANTES -->
+  <div id="app-toast" class="toast hidden"></div>
+
+  <!-- ANUNCIO GIGANTE (MINIJUEGO, ROBO, META) -->
+  <div id="big-announce" class="big-announce hidden"><div id="big-announce-text"></div></div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function (err) {
+          console.warn('Service Worker no registrado:', err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
