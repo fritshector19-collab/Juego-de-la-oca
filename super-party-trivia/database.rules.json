@@ -1,0 +1,18 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomPin": {
+        ".read": "auth != null && $roomPin.matches(/^[0-9]{4}$/)",
+        ".write": "auth != null && $roomPin.matches(/^[0-9]{4}$/)"
+      }
+    },
+    "triviaRooms": {
+      ".read": false,
+      ".write": false,
+      "$roomPin": {
+        ".read": "auth != null && $roomPin.matches(/^[0-9]{4}$/)",
+        ".write": "auth != null && $roomPin.matches(/^[0-9]{4}$/)"
+      }
+    }
+  }
+}
