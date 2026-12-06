@@ -166,7 +166,7 @@ const P = {               // memoria exclusiva del jugador
   shownAt: 0
 };
 
-const bank = () => window.QUESTIONS_BANK || {};
+const bank = () => window.QUESTIONS || [];
 const serverNow = () => Date.now() + S.serverOffset;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const roomPath = (sub = "") => `${ROOT}/${S.pin}${sub ? "/" + sub : ""}`;
@@ -460,7 +460,6 @@ function openJoinView(prefillPin) {
   if (prefillPin) $("input-pin").value = prefillPin;
   else if (saved.pin) $("input-pin").value = saved.pin;
   if (saved.name) $("input-name").value = saved.name;
-  if (saved.level && LEVELS[saved.level]) $("select-level").value = saved.level;
   if (saved.avatar && AVATARS.includes(saved.avatar)) S.selectedAvatar = saved.avatar;
   buildAvatarPicker();
   showView("view-mobile-join");
@@ -470,10 +469,8 @@ async function submitJoin() {
   if (!S.uid) { toast("Conectando con el servidor… intenta en un segundo."); return; }
   const pin = $("input-pin").value.replace(/\D/g, "").slice(0, 4);
   const name = $("input-name").value.trim().slice(0, 16);
-  const level = $("select-level").value;
   if (pin.length !== 4) { toast("El código de sala tiene 4 dígitos."); return; }
   if (!name) { toast("Escribe tu nombre o apodo."); return; }
-  if (!LEVELS[level]) { toast("Elige un nivel."); return; }
   const btn = $("btn-submit-join");
   btn.disabled = true;
   try {
@@ -482,8 +479,8 @@ async function submitJoin() {
     S.pin = pin;
     const existing = await get(rref(`players/${S.uid}`));
     const base = existing.exists() ? existing.val() : { pos: 1, stars: 0, items: { shield: 0, double: 0, freeze: 0 }, doubleActive: false, joinedAt: Date.now() };
-    await set(rref(`players/${S.uid}`), { ...base, name, avatar: S.selectedAvatar, level, online: true });
-    localStorage.setItem("spt_profile", JSON.stringify({ pin, name, level, avatar: S.selectedAvatar }));
+    await set(rref(`players/${S.uid}`), { ...base, name, avatar: S.selectedAvatar, online: true });
+    localStorage.setItem("spt_profile", JSON.stringify({ pin, name, avatar: S.selectedAvatar }));
     SFX.coin();
     enterAsPlayer();
   } catch (err) {
@@ -682,15 +679,20 @@ async function startGame() {
 // ---------------------------------------------------------------------------
 // 10. ANFITRIÓN: RONDA DE TRIVIA (20 s, pregunta por nivel de cada jugador)
 // ---------------------------------------------------------------------------
-function pickQuestionIndex(level) {
-  const list = bank()[level] || [];
+function pickQuestionIndex() {
+  const list = bank();
   if (!list.length) return -1;
-  if (!H.usedQ[level]) H.usedQ[level] = new Set();
-  if (H.usedQ[level].size >= list.length) H.usedQ[level].clear();
+  if (!H.usedQ.all) H.usedQ.all = new Set();
+  if (H.usedQ.all.size >= list.length) H.usedQ.all.clear();
   let idx;
-  do { idx = Math.floor(Math.random() * list.length); } while (H.usedQ[level].has(idx));
-  H.usedQ[level].add(idx);
+  do { idx = Math.floor(Math.random() * list.length); } while (H.usedQ.all.has(idx));
+  H.usedQ.all.add(idx);
   return idx;
+}
+
+function turnPlayerFor(round) {
+  const list = playerList();
+  return list.length ? list[(round - 1) % list.length] : null;
 }
 
 async function startQuestionRound() {
@@ -699,18 +701,21 @@ async function startQuestionRound() {
   H.phase = "question";
   H.answers = {};
   H.questionClosed = false;
+  const idx = pickQuestionIndex();
+  const turn = turnPlayerFor(H.round);
+  H.qIdx = idx;
+  H.turnUid = turn ? turn.uid : null;
   H.assign = {};
   const assignPayload = {};
   playerList().forEach((p) => {
-    const level = LEVELS[p.level] ? p.level : "primaria";
-    const idx = pickQuestionIndex(level);
-    H.assign[p.uid] = { level, idx };
-    assignPayload[p.uid] = { round: H.round, level, idx };
+    H.assign[p.uid] = { idx };
+    assignPayload[p.uid] = { round: H.round, idx };
   });
   await update(rref(), { assign: assignPayload, answers: null, steal: null, mg: null });
   const endsAt = serverNow() + QUESTION_TIME_MS + 1500;
-  await writeState({ phase: "question", round: H.round, endsAt, startedAt: serverNow() + 1500, mg: null, stealers: null, winner: null });
-  setBoardHeader(`RONDA ${H.round} • TRIVIA`, "📱 ¡Respondan en sus celulares!");
+  await writeState({ phase: "question", round: H.round, endsAt, startedAt: serverNow() + 1500, mg: null, stealers: null, winner: null, turnUid: H.turnUid, qIdx: idx });
+  const turnName = turn ? `${turn.avatar} ${turn.name}` : "—";
+  setBoardHeader(`RONDA ${H.round} • TRIVIA`, `🎯 Turno de ${turnName}: ¡todos respondan!`);
   SFX.alarm();
   renderQuestionFeed();
   startHostTimer(endsAt, () => closeQuestion());
@@ -751,38 +756,69 @@ async function closeQuestion() {
   stopHostTimer();
   H.phase = "resolving";
   await writeState({ phase: "resolving" });
-  setBoardHeader(`RONDA ${H.round} • RESULTADOS`, "🎲 ¡Moviendo fichas!");
+  setBoardHeader(`RONDA ${H.round} • RESULTADOS`, "🎲 ¡Revisando respuestas!");
   hostLog("📋 Resultados de la ronda:", true);
 
-  const moves = [];
+  const q = bank()[H.qIdx];
+  let steps = q ? q.d : 1;
+  const isOk = (uid) => {
+    const ans = H.answers[uid];
+    return !!(q && ans && ans.choice === q.ans && ans.ms <= QUESTION_TIME_MS + 500);
+  };
+  const turn = S.players[H.turnUid];
+  const thieves = playerList()
+    .filter((p) => p.uid !== H.turnUid && isOk(p.uid))
+    .sort((x, y) => H.answers[x.uid].ms - H.answers[y.uid].ms);
+  let moverUid = null;
+  let role = null;
+  if (turn && isOk(turn.uid)) { moverUid = turn.uid; role = "turn"; }
+  else if (thieves.length) { moverUid = thieves[0].uid; role = "steal"; }
+  const correctText = q ? q.opts[q.ans] : "";
+
+  playerList().forEach((p) => {
+    const ans = H.answers[p.uid];
+    const who = `${p.avatar} <strong>${escapeHtml(p.name)}</strong>${p.uid === H.turnUid ? " 🎯" : ""}`;
+    if (isOk(p.uid)) hostLog(`✅ ${who} acertó en ${(ans.ms / 1000).toFixed(1)} s`);
+    else hostLog(`❌ ${who} ${ans ? "falló" : "no respondió"}`);
+  });
+  hostLog(`📖 Respuesta correcta: <strong>${escapeHtml(correctText)}</strong>`);
+
+  const mover = moverUid ? S.players[moverUid] : null;
+  let note = "";
+  if (mover && mover.doubleActive) {
+    steps *= 2;
+    note = " 🎲x2";
+    await update(rref(`players/${moverUid}`), { doubleActive: false });
+    S.players[moverUid].doubleActive = false;
+  }
   const resultPatch = {};
   playerList().forEach((p) => {
-    const a = H.assign[p.uid];
-    if (!a) return;
-    const q = (bank()[a.level] || [])[a.idx];
     const ans = H.answers[p.uid];
-    const correct = !!(q && ans && ans.choice === q.ans && ans.ms <= QUESTION_TIME_MS + 500);
-    let steps = correct ? stepsForTime(ans.ms) : 0;
-    let note = "";
-    if (correct && p.doubleActive) { steps *= 2; note = " 🎲x2"; resultPatch[`players/${p.uid}/doubleActive`] = false; S.players[p.uid].doubleActive = false; }
-    const correctText = q ? q.opts[q.ans] : "";
+    const isMover = p.uid === moverUid;
     resultPatch[`players/${p.uid}/lastResult`] = {
-      round: H.round, correct, steps,
+      round: H.round,
+      correct: isOk(p.uid),
+      steps: isMover ? steps : 0,
+      role: isMover ? role : null,
       answered: !!ans,
       seconds: ans ? Math.round(ans.ms / 100) / 10 : null,
       correctText
     };
-    if (correct) {
-      hostLog(`✅ ${p.avatar} <strong>${escapeHtml(p.name)}</strong> acertó en ${(ans.ms / 1000).toFixed(1)} s → +${steps}${steps >= 5 ? " 🔥 Súper Turbo" : ""}${note}`);
-      moves.push({ uid: p.uid, steps });
-    } else {
-      hostLog(`❌ ${p.avatar} <strong>${escapeHtml(p.name)}</strong> ${ans ? "falló" : "no respondió"} (era: ${escapeHtml(correctText)})`);
-    }
   });
   await update(rref(), resultPatch);
-  if (moves.some((m) => m.steps > 0)) SFX.coin(); else SFX.wrong();
+
+  if (mover && role === "steal") {
+    hostLog(`⚡ ¡${mover.avatar} <strong>${escapeHtml(mover.name)}</strong> robó el avance de ${turn ? escapeHtml(turn.name) : "el turno"} y avanza ${steps}${note}!`);
+    SFX.steal();
+  } else if (mover) {
+    hostLog(`🎯 ${mover.avatar} <strong>${escapeHtml(mover.name)}</strong> avanza ${steps} casilla${steps > 1 ? "s" : ""}${note}`);
+    SFX.coin();
+  } else {
+    hostLog("🙈 Nadie avanza en esta ronda.");
+    SFX.wrong();
+  }
   await sleep(900);
-  moves.sort((a, b) => b.steps - a.steps);
+  const moves = mover ? [{ uid: moverUid, steps }] : [];
   const finished = await runMovePipeline(moves);
   if (finished) return;
   H.phase = "results";
@@ -1368,7 +1404,7 @@ function renderPlayerHud() {
   if (!p) return;
   $("my-avatar-preview").textContent = p.avatar;
   $("my-name-preview").textContent = p.name;
-  $("my-level-badge").textContent = LEVELS[p.level] ? `${LEVELS[p.level].icon} ${LEVELS[p.level].label}` : p.level;
+  $("my-level-badge").textContent = "🧠 Banco común";
   $("hud-mob-avatar").textContent = p.avatar;
   $("hud-mob-name").textContent = p.name;
   $("hud-mob-pos").textContent = String(Math.min(GOAL, p.pos || 1));
@@ -1458,7 +1494,7 @@ function handlePlayerUpdate() {
     const a = P.assign;
     const answered = localStorage.getItem(answeredKey(st.round)) === "1";
     if (a && a.round === st.round && !answered) {
-      const key = `q-${st.round}-${a.level}-${a.idx}`;
+      const key = `q-${st.round}-${a.idx}`;
       if (P.renderedKey !== key) renderQuestion(a, st, key);
       return;
     }
@@ -1523,7 +1559,9 @@ function handlePlayerUpdate() {
   }
   const lr = p.lastResult;
   if (lr && lr.round === st.round) {
-    if (lr.correct) showWait("✅", `¡Correcto! +${lr.steps} casillas`, `${lr.steps >= 5 ? "🔥 ¡Súper Turbo! " : ""}Respondiste en ${lr.seconds} s.`);
+    if (lr.steps > 0 && lr.role === "steal") showWait("⚡", `¡Robaste el avance! +${lr.steps}`, `Fuiste el más rápido en acertar (${lr.seconds} s).`);
+    else if (lr.steps > 0) showWait("🎯", `¡Avanzas ${lr.steps} casilla${lr.steps > 1 ? "s" : ""}!`, `Acertaste en ${lr.seconds} s.`);
+    else if (lr.correct) showWait("✅", "¡Correcto!", "Acertaste, pero el turno era de otro jugador o alguien fue más rápido.");
     else showWait("❌", lr.answered ? "¡Uy, incorrecto!" : "¡Se acabó el tiempo!", `La respuesta correcta era: ${lr.correctText}`);
   } else {
     showWait("👀", "Mira la pantalla principal", "Las fichas se están moviendo…");
@@ -1543,10 +1581,11 @@ function showWait(icon, title, desc) {
 function renderQuestion(a, st, key) {
   clearPlayerTimers();
   P.renderedKey = key;
-  const q = (bank()[a.level] || [])[a.idx];
+  const q = bank()[a.idx];
   if (!q) { showWait("⚠️", "No se encontró tu pregunta", "Recarga la página."); return; }
-  $("mob-q-category").textContent = (q.cat || "").toUpperCase();
-  $("mob-q-level").textContent = LEVELS[a.level] ? `${LEVELS[a.level].icon} ${LEVELS[a.level].label.toUpperCase()}` : a.level;
+  const isTurn = st.turnUid === S.uid;
+  $("mob-q-category").textContent = isTurn ? "🎯 ¡ES TU TURNO!" : "⚡ ¡Roba el avance si el turno falla!";
+  $("mob-q-level").textContent = "⭐".repeat(q.d) + ` · +${q.d} casilla${q.d > 1 ? "s" : ""}`;
   $("mob-q-text").textContent = q.q;
   const letters = ["A", "B", "C", "D"];
   const box = $("mob-q-options");
@@ -1881,9 +1920,8 @@ async function boot() {
   bindUi();
   buildAvatarPicker();
 
-  const counts = Object.entries(bank()).map(([k, v]) => `${k}: ${v.length}`).join(", ");
-  if (!window.QUESTIONS_BANK) showAlert("⚠️ No se cargó <code>questions.js</code>. Revisa que el archivo esté junto a index.html.");
-  else console.log("Banco de preguntas:", counts);
+  if (!window.QUESTIONS || !window.QUESTIONS.length) showAlert("⚠️ No se cargó <code>questions.js</code>. Revisa que el archivo esté junto a index.html.");
+  else console.log("Banco de preguntas:", bank().length);
 
   const problems = validateFirebaseConfig(firebaseConfig);
   if (problems.length) {
