@@ -1,11 +1,12 @@
 // Super Party Trivia - Service Worker
 // Estrategia: network-first para archivos propios; Firebase / Google nunca se cachea.
-const CACHE_NAME = 'super-party-trivia-v2';
+const CACHE_NAME = 'super-party-trivia-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './questions.js',
+  './party.js',
   './app.js',
   './manifest.json',
   './icon.svg'
