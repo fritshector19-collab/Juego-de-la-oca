@@ -42,37 +42,43 @@ function validateFirebaseConfig(cfg) {
 // 2. CONSTANTES DEL JUEGO
 // ---------------------------------------------------------------------------
 const ROOT = "triviaRooms";
-const GOAL = 40;
-const QUESTION_TIME_MS = 20000;
+const GOALS = [75, 100];
+const QUESTION_TIME_MS = 25000;
 const STEAL_TIME_MS = 15000;
-const STEP_DELAY_MS = 270;
+const SOCIAL_TIME_MS = 30000;
+const STEP_DELAY_MS = 380;
+const POPUP_MS = 60000;       // las ventanas emergentes de la TV se ocultan solas
+const ADULT_AGE = 18;
+const MOD_SHOT_REST = 3;      // rondas completas de descanso del moderador después de un shot secreto
+const MAX_AUTO_SHOTS = 4;     // a partir de aquí la app ya no manda shots, solo traguitos con agua
+const PHYSICAL_REST = 8;      // turnos mínimos entre dos retos físicos
+const LETTERS = ["A", "B", "C", "D"];
+const MEDALS = ["🥇", "🥈", "🥉"];
+
+const DEFAULT_CFG = { modUid: null, ready: false, youngest: 0, drinks: false, secretShot: false, spicy: false, social: true, physical: true, modPlays: true, goal: 75 };
 
 const AVATARS = ["🦁", "🦊", "🐼", "🐸", "🦄", "🦖", "🐙", "🤖", "👽", "🐶", "🐯", "🐵", "🦉", "🐧", "🦈", "🐉"];
 
-const LEVELS = {
-  preescolar: { label: "Preescolar", icon: "🧸" },
-  primaria: { label: "Primaria", icon: "🎒" },
-  secundaria: { label: "Secundaria", icon: "📘" },
-  preparatoria: { label: "Preparatoria", icon: "🎓" },
-  universidad: { label: "Universidad", icon: "🏛️" },
-  maestria: { label: "Maestría", icon: "🧠" }
-};
-
+// Casillas especiales; las mayores a 75 solo existen en el tablero de 100.
 const TILES = {
-  steal: [6, 13, 21, 29, 35],
-  star: [4, 11, 18, 26, 33],
-  pipe: [5, 10, 16, 24],
-  trap: [8, 15, 23, 31, 38],
-  box: [3, 9, 17, 25, 32]
+  steal: [7, 19, 33, 47, 61, 72, 84, 95],
+  star: [4, 14, 26, 38, 50, 64, 77, 90],
+  pipe: [5, 12, 23, 34, 45, 56, 68, 78, 87],
+  trap: [9, 21, 31, 42, 54, 67, 73, 81, 93, 98],
+  box: [3, 16, 28, 40, 52, 63, 76, 89],
+  tod: [8, 18, 29, 41, 53, 66, 79, 91],
+  shot: [11, 24, 36, 48, 59, 70, 82, 94]
 };
 const TILE_META = {
-  start: { icon: "🏁", cls: "tile-start", name: "Salida" },
+  start: { icon: "", cls: "tile-start", name: "Salida" },
   goal: { icon: "🏆", cls: "tile-goal", name: "Castillo Meta" },
   steal: { icon: "🏴‍☠️", cls: "tile-steal", name: "Casilla Pirata" },
   star: { icon: "⭐", cls: "tile-star", name: "Casilla Estrella" },
   pipe: { icon: "🟢", cls: "tile-pipe", name: "Tubería Warp" },
   trap: { icon: "🍌", cls: "tile-trap", name: "Trampa" },
   box: { icon: "🎁", cls: "tile-box", name: "Bloque Sorpresa" },
+  tod: { icon: "🎭", cls: "tile-tod", name: "Verdad o Reto" },
+  shot: { icon: "🥃", cls: "tile-shot", name: "Casilla Shot" },
   normal: { icon: "", cls: "", name: "" }
 };
 
@@ -82,13 +88,34 @@ const ITEMS = {
   freeze: { icon: "❄️", name: "Congelar Rival", desc: "Un rival retrocede 2 casillas." }
 };
 
+// weight = qué tan seguido sale. Los físicos además descansan PHYSICAL_REST turnos y brincar sale máximo una vez por partida.
 const MINIGAMES = {
-  mash: { emoji: "👊", title: "¡Machaca el Botón!", desc: "Toca el botón gigante la mayor cantidad de veces en 10 segundos.", duration: 10, better: "high", physical: false, unit: "toques" },
-  words: { emoji: "🔤", title: "Cazador de Palabras", desc: "Escribe todas las palabras que puedas que empiecen con la letra indicada (15 s).", duration: 15, better: "high", physical: false, unit: "palabras" },
-  reflex: { emoji: "⚡", title: "Reflejos de Rayo", desc: "Toca la pantalla en cuanto cambie de ROJO a VERDE. ¡Si te adelantas, quedas fuera!", duration: 12, better: "low", physical: false, unit: "ms" },
-  clock: { emoji: "⏱️", title: "Reloj Mental", desc: "Inicia el cronómetro oculto y detenlo lo más cerca posible de 7.00 segundos.", duration: 20, better: "low", physical: false, unit: "ms de diferencia" },
-  jump: { emoji: "🦘", title: "¡A Brincar!", desc: "Da 15 saltos en la sala y toca LISTO en tu celular. ¡Los más rápidos ganan!", duration: 20, better: "low", physical: true, unit: "ms" },
-  color: { emoji: "🎨", title: "Busca el Color / Pose Estatua", desc: "Cumple el reto físico que aparece en la pantalla y toca LISTO.", duration: 20, better: "low", physical: true, unit: "ms" }
+  anagram: { emoji: "🔤", title: "Arma la Palabra", desc: "Ordena las letras y forma tres palabras. Gana quien logre más en menos tiempo.", duration: 50, better: "high", weight: 5 },
+  letters: { emoji: "🧩", title: "Letras Locas", desc: "Forma todas las palabras que puedas con estas letras. Las largas valen más.", duration: 45, better: "high", weight: 5 },
+  words: { emoji: "✍️", title: "Cazador de Palabras", desc: "Escribe todas las palabras que puedas con la letra indicada.", duration: 20, better: "high", weight: 3 },
+  math: { emoji: "🧮", title: "Cálculo Relámpago", desc: "Resuelve todas las operaciones que puedas. Cada error resta un punto.", duration: 25, better: "high", weight: 4 },
+  target: { emoji: "🎯", title: "Llega al Número", desc: "Combina los cuatro números con +, − y × para llegar a la meta.", duration: 50, better: "low", weight: 4 },
+  order: { emoji: "🔢", title: "En Orden", desc: "Toca los números del 1 al 16 en orden, lo más rápido posible.", duration: 40, better: "low", weight: 3 },
+  memory: { emoji: "🐘", title: "Memoria de Elefante", desc: "Memoriza el número y escríbelo. Cada vez es más largo.", duration: 45, better: "high", weight: 4 },
+  stroop: { emoji: "🌈", title: "Colores Traidores", desc: "Toca el COLOR de la tinta, no lo que dice la palabra.", duration: 20, better: "high", weight: 3 },
+  mash: { emoji: "👊", title: "¡Machaca el Botón!", desc: "Toca el botón gigante la mayor cantidad de veces en 10 segundos.", duration: 10, better: "high", weight: 3 },
+  reflex: { emoji: "⚡", title: "Reflejos de Rayo", desc: "Toca la pantalla en cuanto cambie de ROJO a VERDE. ¡Si te adelantas, quedas fuera!", duration: 12, better: "low", weight: 2 },
+  clock: { emoji: "⏱️", title: "Reloj Mental", desc: "Inicia el cronómetro oculto y detenlo lo más cerca posible de 7.00 segundos.", duration: 20, better: "low", weight: 2 },
+  color: { emoji: "🔎", title: "Búsqueda Exprés", desc: "Cumple el reto de la pantalla y toca LISTO.", duration: 25, better: "low", physical: true, weight: 2 },
+  jump: { emoji: "🦘", title: "¡A Brincar!", desc: "Da 15 saltos y toca LISTO. ¡Los más rápidos ganan!", duration: 20, better: "low", physical: true, weight: 0.5 }
+};
+const INKS = [{ name: "ROJO", hex: "#DC2626" }, { name: "AZUL", hex: "#2563EB" }, { name: "VERDE", hex: "#16A34A" }, { name: "MORADO", hex: "#9333EA" }];
+
+// Juegos de grupo. drinks = solo con bebidas activadas; vote = todos contestan en su celular.
+const SOCIAL = {
+  tod: { emoji: "🎭", title: "Verdad o Reto", desc: "Elige, cumple y avanza 2 casillas. Si no cumples, hay castigo.", weight: 4 },
+  cari: { emoji: "👏", title: "Caricachupas", desc: "Con palmadas y por turnos, cada quien dice uno. Quien se trabe o repita pierde.", weight: 4 },
+  abuelo: { emoji: "👴", title: "El Abuelo", desc: "Uno dice «se murió mi abuelo». El siguiente pregunta «¿de qué murió?» y él contesta «haciendo así» con un movimiento. Todos lo repiten sin parar y cada turno suma otro movimiento. Quien se equivoque, se detenga o se ría pierde.", weight: 3 },
+  pum: { emoji: "💥", title: "Siete ¡PUM!", desc: "Cuenten por turnos desde el 1. En los múltiplos de 7 o los números con 7 se dice «¡PUM!». Quien se equivoque pierde.", weight: 3 },
+  probable: { emoji: "🗳️", title: "¿Quién es más probable?", desc: "Voten en su celular. A la persona más votada le toca castigo.", vote: true, weight: 4 },
+  nunca: { emoji: "🙋", title: "Yo Nunca Nunca", desc: "Contesten con la verdad en su celular. Quien sí lo ha hecho toma un traguito.", vote: true, drinks: true, weight: 4 },
+  medusa: { emoji: "🐍", title: "Medusa", desc: "Todos con la cabeza abajo. A la cuenta de tres miren a alguien a los ojos. Si dos se miran entre sí, el último en gritar «¡Medusa!» pierde.", drinks: true, weight: 2 },
+  dedo: { emoji: "👍", title: "El Último Pulgar", desc: "¡Pongan el pulgar sobre la mesa ya! El último en ponerlo pierde.", drinks: true, weight: 2 }
 };
 const WORD_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "L", "M", "N", "P", "R", "S", "T"];
 const PHYSICAL_CHALLENGES = [
@@ -96,14 +123,14 @@ const PHYSICAL_CHALLENGES = [
   "🔵 Encuentra algo AZUL y tócalo",
   "🟡 Encuentra algo AMARILLO y tócalo",
   "🟢 Encuentra algo VERDE y tócalo",
-  "🦩 Pose de estatua: flamenco en un pie",
-  "🦸 Pose de estatua: superhéroe volando",
-  "🧘 Pose de estatua: árbol de yoga",
-  "🤖 Pose de estatua: robot congelado",
+  "🧂 Trae la sal o una salsa",
+  "🔑 Enseña unas llaves",
+  "🪙 Encuentra una moneda",
+  "🧣 Consigue algo prestado de otra persona",
   "👟 Trae un zapato que no sea tuyo",
   "🥄 Encuentra una cuchara",
   "📖 Encuentra un libro",
-  "🧸 Encuentra un juguete o peluche"
+  "🎄 Toca un adorno de Navidad"
 ];
 const MG_PRIZES = [3, 2, 1];
 
@@ -123,49 +150,50 @@ const S = {
   room: null,            // snapshot completo de state (host y jugador)
   state: null,
   players: {},
+  cfg: { ...DEFAULT_CFG },
   listeners: [],         // funciones para desuscribirse
   selectedAvatar: AVATARS[0],
-  boardCols: 0
+  boardGoal: 0
 };
 
-const H = {               // memoria exclusiva del anfitrión
-  round: 0,
-  phase: "lobby",
-  nextAction: null,       // 'minigame' | 'award' | 'question'
-  usedQ: {},              // nivel -> Set(índices usados)
-  assign: {},             // uid -> { level, idx }
-  answers: {},
-  stealChoices: {},
-  mgSubs: {},
-  mgRanking: [],
-  mgDQ: new Set(),
-  displayPos: {},
-  busy: false,
-  itemQueue: [],
+const H = {               // memoria exclusiva del anfitrión (la TV)
   timerId: null,
-  stealTimeout: null,
-  questionClosed: false,
-  mgClosed: false,
-  lastMg: null,
-  winner: null,
-  log: [],
+  popTimer: null,
+  crownArmed: null,
   wipeArmed: false
 };
+function resetHostState() {
+  Object.assign(H, {
+    round: 0, lap: 0, turnInLap: 0, played: {}, turnUid: null, nextUid: null,
+    phase: "lobby", nextAction: null,
+    qIdx: -1, answers: {}, questionClosed: false,
+    stealChoices: {}, itemQueue: [], busy: false, displayPos: {}, trail: [],
+    mg: null, mgSubs: {}, mgDQ: new Set(), mgClosed: false, recentMg: [], lastPhysical: -99, jumpDone: false,
+    social: null, socialIn: {}, recentSocial: [], lastWasSocial: false, forcedTod: null,
+    pendingModShot: false, lastModShotLap: 0,
+    winner: null, log: [], pop: { key: null }
+  });
+}
+H.usedQ = new Set();      // preguntas y tarjetas ya usadas: siguen contando en la revancha
+H.decks = {};
+resetHostState();
 
 const P = {               // memoria exclusiva del jugador
   renderedKey: null,
-  answeredRound: 0,
+  tab: "play",
   stealDoneRound: 0,
   mgDoneId: null,
-  mgId: null,
-  assign: null,
   timerId: null,
   mgTimers: [],
   freezePicking: false,
   pendingItem: null,      // { item, count } mientras el tablero procesa el ítem
-  shownAt: 0
+  secret: null,           // { lap, pick } sobre secreto de esta ronda
+  modSel: null, modKey: null, modNeed: null, setupOpen: false
 };
 
+const goal = () => S.cfg.goal || 75;
+const party = () => window.PARTY;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const bank = () => window.QUESTIONS || [];
 const serverNow = () => Date.now() + S.serverOffset;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -178,8 +206,12 @@ function escapeHtml(str) {
 
 function tileType(n) {
   if (n === 1) return "start";
-  if (n === GOAL) return "goal";
-  for (const type of Object.keys(TILES)) if (TILES[type].includes(n)) return type;
+  if (n === goal()) return "goal";
+  for (const type of Object.keys(TILES)) {
+    if (!TILES[type].includes(n)) continue;
+    if ((type === "shot" && !S.cfg.drinks) || (type === "tod" && !S.cfg.social)) return "normal";
+    return type;
+  }
   return "normal";
 }
 
@@ -201,7 +233,9 @@ function playerList() {
   return Object.entries(S.players || {}).map(([uid, p]) => ({ uid, ...p }))
     .sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
 }
-function activePlayers() { return playerList().filter((p) => p.online !== false); }
+// Quienes tienen ficha: sin pausados y sin el moderador si eligió no jugar.
+function gamers() { return playerList().filter((p) => !p.out && (S.cfg.modPlays || p.uid !== S.cfg.modUid)); }
+function activePlayers() { return gamers().filter((p) => p.online !== false); }
 function normalizeWord(w) {
   return String(w || "").trim().toLowerCase().normalize("NFD").replace(/[̀-́̈]/g, "").normalize("NFC");
 }
@@ -261,13 +295,14 @@ const VIEWS = ["view-landing", "view-mobile-join", "view-board-lobby", "view-mob
 const MOB_STEPS = ["mob-step-question", "mob-step-wait", "mob-step-steal", "mob-step-minigame"];
 
 function showView(id) {
+  if ($(id).classList.contains("active")) return;
   VIEWS.forEach((v) => {
     const el = $(v);
     if (!el) return;
     el.classList.toggle("hidden", v !== id);
     el.classList.toggle("active", v === id);
   });
-  $("top-hud").classList.toggle("hidden", id === "view-landing");
+  $("top-hud").classList.toggle("hidden", id === "view-landing" || id === "view-board-game");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -311,7 +346,7 @@ function toggleTheme() {
   applyTheme();
   SFX.click();
 }
-function applySoundIcon() { $("btn-sound-toggle").textContent = S.soundOn ? "🔊" : "🔇"; }
+function applySoundIcon() { ["btn-sound-toggle", "btn-board-sound"].forEach((id) => { $(id).textContent = S.soundOn ? "🔊" : "🔇"; }); }
 function toggleSound() {
   S.soundOn = !S.soundOn;
   localStorage.setItem("spt_sound", S.soundOn ? "on" : "off");
@@ -346,59 +381,74 @@ function listen(dbRef, cb, kind = "value") {
 }
 
 // ---------------------------------------------------------------------------
-// 6. TABLERO SERPENTINO DE 40 CASILLAS
+// 6. TABLERO SERPENTINO DE 75 O 100 CASILLAS
 // ---------------------------------------------------------------------------
+// En la TV el tablero llena la pantalla; en el celular y en vertical usa menos columnas.
 function currentBoardCols() {
-  return window.matchMedia("(min-width: 700px)").matches ? 8 : 5;
+  if (S.role !== "host") return 6;
+  if (window.matchMedia("(min-width: 900px) and (orientation: landscape)").matches) return goal() > 75 ? 13 : 11;
+  return window.matchMedia("(min-width: 700px)").matches ? 9 : 6;
 }
 
 function buildBoard() {
-  const grid = $("game-board-grid");
+  const grid = $(S.role === "host" ? "game-board-grid" : "mob-board-grid");
   const cols = currentBoardCols();
-  S.boardCols = cols;
-  grid.innerHTML = "";
-  for (let n = 1; n <= GOAL; n++) {
-    const i = n - 1;
-    const row = Math.floor(i / cols);
-    const colInRow = i % cols;
-    const col = row % 2 === 0 ? colInRow : cols - 1 - colInRow;
-    const type = tileType(n);
-    const meta = TILE_META[type];
+  S.boardGoal = goal();
+  $("game-board-grid").innerHTML = "";
+  $("mob-board-grid").innerHTML = "";
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  grid.style.gridTemplateRows = `repeat(${Math.ceil(goal() / cols)}, minmax(0, 1fr))`;
+  for (let n = 1; n <= goal(); n++) {
+    const row = Math.floor((n - 1) / cols);
+    const inRow = (n - 1) % cols;
+    const col = row % 2 === 0 ? inRow : cols - 1 - inRow;
+    const meta = TILE_META[tileType(n)];
+    const arrow = n === goal() ? "" : inRow === cols - 1 ? "▼" : row % 2 === 0 ? "▶" : "◀";
     const tile = document.createElement("div");
     tile.className = `board-tile ${meta.cls}`;
     tile.id = `tile-${n}`;
     tile.style.gridRow = String(row + 1);
     tile.style.gridColumn = String(col + 1);
     tile.title = meta.name || `Casilla ${n}`;
-    const label = n === 1 ? "SALIDA" : n === GOAL ? "META" : String(n);
+    const label = n === 1 ? "SALIDA" : n === goal() ? "META" : String(n);
     tile.innerHTML = `
       <div class="tile-head"><span class="tile-num">${label}</span><span class="tile-icon">${meta.icon}</span></div>
-      <div class="tile-tokens" id="tokens-${n}"></div>`;
+      <div class="tile-tokens" id="tokens-${n}"></div>
+      <span class="tile-arrow ${arrow === "▼" ? "down" : arrow === "◀" ? "left" : "right"}">${arrow}</span>`;
     grid.appendChild(tile);
   }
+  $("board-legend").innerHTML = ["star", "steal", "pipe", "box", "trap", "tod", "shot"]
+    .filter((t) => !(t === "shot" && !S.cfg.drinks) && !(t === "tod" && !S.cfg.social))
+    .map((t) => `<span>${TILE_META[t].icon} ${TILE_LEGEND[t]}</span>`).join("");
   renderTokens();
 }
+const TILE_LEGEND = { star: "+2", steal: "Robas 3 casillas", pipe: "Atajo", box: "Sorpresa", trap: "−3", tod: "Verdad o reto", shot: "Shot" };
+
+// Rastro de la última jugada, para que se vea por dónde avanzó la ficha.
+function markTrail(n) { H.trail.push(n); const t = $(`tile-${n}`); if (t) t.classList.add("trail"); }
+function clearTrail() { H.trail.forEach((n) => { const t = $(`tile-${n}`); if (t) t.classList.remove("trail"); }); H.trail = []; }
 
 function displayPosOf(uid, p) {
   if (S.role === "host" && H.displayPos[uid] != null) return H.displayPos[uid];
-  return Math.min(GOAL, Math.max(1, p.pos || 1));
+  return Math.min(goal(), Math.max(1, p.pos || 1));
 }
 
 function renderTokens() {
   if (!$("tokens-1")) return;
+  const turnUid = S.role === "host" ? H.turnUid : (S.state || {}).turnUid;
   const byTile = {};
-  playerList().forEach((p) => {
+  gamers().forEach((p) => {
     const pos = displayPosOf(p.uid, p);
     (byTile[pos] = byTile[pos] || []).push(p);
   });
-  for (let n = 1; n <= GOAL; n++) {
+  for (let n = 1; n <= S.boardGoal; n++) {
     const box = $(`tokens-${n}`);
     if (!box) continue;
     const list = byTile[n] || [];
-    box.className = "tile-tokens" + (list.length > 8 ? " crowd-3" : list.length > 4 ? " crowd-2" : "");
+    box.className = "tile-tokens" + (list.length > 6 ? " crowd-3" : list.length > 1 ? " crowd-2" : "");
     const maxShown = 12;
     const shown = list.slice(0, list.length > maxShown ? maxShown - 1 : maxShown);
-    let html = shown.map((p) => `<span class="pawn-token" id="pawn-${p.uid}" title="${escapeHtml(p.name)}">${p.avatar || "🙂"}</span>`).join("");
+    let html = shown.map((p) => `<span class="pawn-token${p.uid === turnUid ? " turn" : ""}" id="pawn-${p.uid}" title="${escapeHtml(p.name)}">${p.avatar || "🙂"}</span>`).join("");
     if (list.length > shown.length) html += `<span class="pawn-more">+${list.length - shown.length}</span>`;
     box.innerHTML = html;
   }
@@ -420,20 +470,23 @@ function flashTile(n) {
   t.classList.add("tile-flash");
 }
 
-function renderLeaderboard() {
-  const box = $("board-leaderboard");
-  if (!box) return;
-  const list = playerList().sort((a, b) => (displayPosOf(b.uid, b) - displayPosOf(a.uid, a)) || ((b.stars || 0) - (a.stars || 0)));
-  box.innerHTML = list.map((p, i) => {
+function leaderboardHtml() {
+  const list = gamers().sort((a, b) => (displayPosOf(b.uid, b) - displayPosOf(a.uid, a)) || ((b.stars || 0) - (a.stars || 0)));
+  const mod = S.players[S.cfg.modUid];
+  const rows = list.map((p, i) => {
     const items = p.items || {};
-    const inv = Object.keys(ITEMS).map((k) => (items[k] > 0 ? `${ITEMS[k].icon}${items[k] > 1 ? "×" + items[k] : ""}` : "")).join(" ");
-    const dbl = p.doubleActive ? " 🎲x2" : "";
+    const inv = Object.keys(ITEMS).filter((k) => items[k] > 0).map((k) => `${ITEMS[k].icon}${items[k] > 1 ? "×" + items[k] : ""}`).join(" ");
+    const drinks = S.cfg.drinks ? ` 🥃${p.shots || 0} 🍻${p.sips || 0}` : "";
+    const crown = S.role === "host" && p.uid !== S.cfg.modUid ? ` <button type="button" class="crown-btn" data-crown="${p.uid}" title="Hacer moderador">👑</button>` : "";
     return `<div class="lb-row ${i === 0 ? "first" : ""}${p.online === false ? " offline" : ""}">
-      <span>${i + 1}. ${p.avatar} ${escapeHtml(p.name)} <small class="text-muted">${LEVELS[p.level] ? LEVELS[p.level].icon : ""}</small></span>
-      <span>📍${displayPosOf(p.uid, p)} · ⭐${p.stars || 0} ${inv}${dbl}</span>
+      <span>${i + 1}. ${nameHtml(p)}${p.uid === S.cfg.modUid ? " 👑" : crown}</span>
+      <span>📍${displayPosOf(p.uid, p)} ⭐${p.stars || 0}${drinks} ${inv}${p.doubleActive ? " 🎲x2" : ""}</span>
     </div>`;
   }).join("") || `<p class="text-muted">Aún no hay jugadores.</p>`;
+  const note = mod && !S.cfg.modPlays ? `<p class="text-sm">👑 Modera ${nameHtml(mod)}${S.cfg.drinks ? ` 🥃${mod.shots || 0}` : ""}</p>` : "";
+  return `<div class="leaderboard-list">${rows}</div>${note}`;
 }
+function renderLeaderboard() { if (H.pop.lb) renderPopup(); }
 
 // ---------------------------------------------------------------------------
 // 7. PORTADA Y REGISTRO EN CELULAR
@@ -460,6 +513,7 @@ function openJoinView(prefillPin) {
   if (prefillPin) $("input-pin").value = prefillPin;
   else if (saved.pin) $("input-pin").value = saved.pin;
   if (saved.name) $("input-name").value = saved.name;
+  $("input-sober").checked = !!saved.sober;
   if (saved.avatar && AVATARS.includes(saved.avatar)) S.selectedAvatar = saved.avatar;
   buildAvatarPicker();
   showView("view-mobile-join");
@@ -478,9 +532,10 @@ async function submitJoin() {
     if (!snap.exists()) { toast("Esa sala no existe. Revisa el código en la TV."); return; }
     S.pin = pin;
     const existing = await get(rref(`players/${S.uid}`));
-    const base = existing.exists() ? existing.val() : { pos: 1, stars: 0, items: { shield: 0, double: 0, freeze: 0 }, doubleActive: false, joinedAt: Date.now() };
-    await set(rref(`players/${S.uid}`), { ...base, name, avatar: S.selectedAvatar, online: true });
-    localStorage.setItem("spt_profile", JSON.stringify({ pin, name, avatar: S.selectedAvatar }));
+    const base = existing.exists() ? existing.val() : { pos: 1, stars: 0, items: { shield: 0, double: 0, freeze: 0 }, doubleActive: false, joinedAt: serverNow() };
+    const sober = $("input-sober").checked;
+    await set(rref(`players/${S.uid}`), { ...base, name, avatar: S.selectedAvatar, sober, online: true });
+    localStorage.setItem("spt_profile", JSON.stringify({ pin, name, avatar: S.selectedAvatar, sober }));
     SFX.coin();
     enterAsPlayer();
   } catch (err) {
@@ -530,6 +585,9 @@ async function openBoard() {
       });
       localStorage.setItem("spt_host_pin", S.pin);
     }
+    if (resumed) await update(rref(), { modCmd: null, itemUse: null, secretShot: null });
+    const cfgSnap = await get(rref("config"));
+    S.cfg = { ...DEFAULT_CFG, ...(cfgSnap.val() || {}) };
     setPinLabels(S.pin);
     renderQr();
     hostSubscribe();
@@ -558,74 +616,153 @@ function renderQr() {
 
 function renderLobby() {
   const list = playerList();
+  const mod = S.players[S.cfg.modUid];
   $("lobby-count").textContent = String(list.length);
   $("lobby-roster").innerHTML = list.map((p) => `
     <div class="roster-chip${p.online === false ? " offline" : ""}">
-      <span class="chip-avatar">${p.avatar}</span>${escapeHtml(p.name)}
-      <span class="chip-level">${LEVELS[p.level] ? LEVELS[p.level].icon + " " + LEVELS[p.level].label : ""}</span>
+      <span class="chip-avatar">${p.avatar}</span>${escapeHtml(p.name)}${p.sober ? " 🥤" : ""}
+      <span class="chip-level">${p.uid === S.cfg.modUid ? "👑 Moderador" : `<button type="button" class="crown-btn" data-crown="${p.uid}">👑 Hacer moderador</button>`}</span>
     </div>`).join("") || `<p class="text-muted">Esperando jugadores… escaneen el QR 📱</p>`;
-  $("btn-start-game").disabled = list.length === 0;
+  $("lobby-roster").querySelectorAll("[data-crown]").forEach((b) => b.addEventListener("click", () => crownFromTv(b.getAttribute("data-crown"))));
+  const c = S.cfg;
+  $("lobby-rules").textContent = !mod ? "👑 El primero en conectarse será el moderador."
+    : !c.ready ? `👑 ${mod.name} es el moderador: está eligiendo las reglas en su celular.`
+    : `Reglas: ${c.goal} casillas · bebidas ${c.drinks ? "sí" : "no"} · juegos de grupo ${c.social ? "sí" : "no"} · picante ${c.spicy ? "sí" : "no"} · retos físicos ${c.physical ? "sí" : "no"}`;
+  $("btn-start-game").disabled = !c.ready || gamers().length === 0;
 }
 
 function hostSubscribe() {
   clearListeners();
   let knownCount = 0;
+  listen(rref("config"), (snap) => {
+    const before = `${S.cfg.drinks}${S.cfg.social}${S.cfg.goal}`;
+    S.cfg = { ...DEFAULT_CFG, ...(snap.val() || {}) };
+    if (H.phase === "lobby") renderLobby();
+    else if (before !== `${S.cfg.drinks}${S.cfg.social}${S.cfg.goal}`) buildBoard();
+  });
   listen(rref("players"), (snap) => {
     S.players = snap.val() || {};
-    const count = Object.keys(S.players).length;
-    if (count > knownCount && H.phase === "lobby") SFX.coin();
-    knownCount = count;
-    if (H.phase === "lobby") renderLobby();
+    const list = playerList();
+    if (list.length > knownCount && H.phase === "lobby") SFX.coin();
+    knownCount = list.length;
+    if (list.length && !S.players[S.cfg.modUid]) setMod(list[0].uid).catch(hostError);
+    if (H.phase === "lobby") { renderLobby(); return; }
     renderTokens();
     renderLeaderboard();
-    if (H.phase === "question") { renderQuestionFeed(); checkAllAnswered(); }
     if (H.phase === "minigame") { renderMinigameFeed(); checkAllMgSubmitted(); }
   });
   listen(rref("answers"), (snap) => {
-    const all = snap.val() || {};
-    H.answers = all[H.round] || {};
-    if (H.phase === "question") { renderQuestionFeed(); checkAllAnswered(); }
+    H.answers = (snap.val() || {})[H.round] || {};
+    checkTurnAnswered();
   });
-  listen(rref("steal"), (snap) => {
-    H.stealChoices = snap.val() || {};
-  });
+  listen(rref("steal"), (snap) => { H.stealChoices = snap.val() || {}; });
   listen(rref("mg"), (snap) => {
-    const all = snap.val() || {};
-    H.mgSubs = all[H.round] || {};
+    H.mgSubs = (snap.val() || {})[H.round] || {};
     if (H.phase === "minigame") { renderMinigameFeed(); checkAllMgSubmitted(); }
   });
+  listen(rref("socialIn"), (snap) => { H.socialIn = snap.val() || {}; onSocialInput(); });
   listen(rref("itemUse"), (snap) => {
     const use = snap.val();
     if (!use) return;
-    H.itemQueue.push({ key: snap.key, ...use });
-    processItemQueue();
+    remove(rref(`itemUse/${snap.key}`));
+    H.itemQueue.push(use);
+    processItemQueue().catch(hostError);
+  }, "child_added");
+  listen(rref("modCmd"), (snap) => {
+    const cmd = snap.val();
+    remove(rref(`modCmd/${snap.key}`));
+    handleModCmd(cmd);
+  }, "child_added");
+  listen(rref("secretShot"), (snap) => {
+    const shot = snap.val();
+    remove(rref(`secretShot/${snap.key}`));
+    if (shot) onSecretShot(shot.lap);
   }, "child_added");
 }
 
 // ---------------------------------------------------------------------------
-// 9. ANFITRIÓN: CONTROL DE FASES Y TEMPORIZADOR
+// 9. ANFITRIÓN: ENCABEZADO, VENTANA EMERGENTE Y TEMPORIZADOR
 // ---------------------------------------------------------------------------
 async function writeState(patch) {
   S.state = { ...(S.state || {}), ...patch };
   await update(rref("state"), patch);
 }
 
-function setBoardHeader(tag, title) {
-  $("board-phase-tag").textContent = tag;
-  $("board-status-title").textContent = title;
+function nameOf(p) { return `${p.avatar} ${p.name}`; }
+function nameHtml(p) { return `${p.avatar} <strong>${escapeHtml(p.name)}</strong>`; }
+
+// Línea "qué está pasando": se ve en la TV y en todos los celulares.
+function setEvent(text) {
+  $("board-event").textContent = text;
+  return writeState({ event: text });
 }
 
-function setNextControls(visible, label = "➡️ Continuar") {
-  $("board-next-controls").classList.toggle("hidden", !visible);
-  $("btn-board-next-step").textContent = label;
-  $("btn-board-next-step").disabled = false;
-  H.wipeArmed = false;
-  $("btn-board-wipe").textContent = "🛑 Terminar y Limpiar";
+function renderTurnBar() {
+  const st = S.state || {};
+  const t = S.players[H.turnUid];
+  const n = S.players[H.nextUid];
+  $("board-phase-tag").textContent = `RONDA ${H.lap || 1} · TURNO ${H.turnInLap || 1} DE ${Math.max(H.turnInLap || 1, gamers().length)}`;
+  $("board-turn-name").innerHTML = t ? `🎯 Turno de ${nameHtml(t)}` : "🎯 ¡A jugar!";
+  $("board-turn-next").innerHTML = n ? `Sigue: ${nameHtml(n)}` : "";
+  $("board-game-pin").textContent = `SALA ${S.pin || ""}`;
+  if (st.event) $("board-event").textContent = st.event;
+}
+
+// Botón de continuar: aparece en la TV y en la pestaña del moderador.
+function setNext(label, action) {
+  H.nextAction = label ? action : null;
+  const btn = $("btn-board-next-step");
+  btn.classList.toggle("hidden", !label);
+  btn.textContent = label || "";
+  btn.disabled = false;
+  return writeState({ next: label || null });
+}
+
+// Ventana emergente lateral. Una clave nueva la abre; la misma clave solo actualiza el contenido.
+function popup(key, title, html, opts = {}) {
+  const isNew = H.pop.key !== key;
+  H.pop = { key, title, html, log: !!opts.log, lb: !!opts.lb };
+  renderPopup();
+  if (isNew) openPopup();
+}
+function renderPopup() {
+  const pop = H.pop;
+  if (!pop.key) return;
+  $("board-popup-title").textContent = pop.title;
+  const log = pop.log && H.log.length
+    ? `<div class="feed-log">${H.log.map((t) => `<div class="feed-line">${t}</div>`).join("")}</div>` : "";
+  const lb = pop.lb ? `<div class="feed-title mt-1">📊 Posiciones</div>${leaderboardHtml()}` : "";
+  const box = $("board-popup-body");
+  box.innerHTML = (pop.html || "") + log + judgeHtml(S.state && S.state.judge) + dqHtml(S.state && S.state.mgRank) + lb;
+  bindModeration(box);
+  box.querySelectorAll("[data-crown]").forEach((b) => b.addEventListener("click", () => crownFromTv(b.getAttribute("data-crown"))));
+}
+function openPopup() {
+  $("view-board-game").classList.add("popup-open");
+  const until = Date.now() + POPUP_MS;
+  clearInterval(H.popTimer);
+  const tick = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    $("board-popup-count").textContent = `se oculta en ${Math.max(0, left)} s`;
+    if (left <= 0) closePopup();
+  };
+  tick();
+  H.popTimer = setInterval(tick, 500);
+}
+function closePopup() {
+  clearInterval(H.popTimer);
+  $("view-board-game").classList.remove("popup-open");
+}
+function togglePopup() {
+  if ($("view-board-game").classList.contains("popup-open")) { closePopup(); return; }
+  if (!["question", "minigame", "social", "mg-results"].includes(H.phase)) popup("lb", "📊 Posiciones", "", { lb: true });
+  openPopup();
 }
 
 function startHostTimer(endsAt, onEnd, calm = false) {
   stopHostTimer();
   const el = $("board-timer");
+  el.classList.remove("hidden");
   el.classList.toggle("calm", calm);
   let lastSec = null;
   H.timerId = setInterval(() => {
@@ -642,190 +779,299 @@ function stopHostTimer() {
   if (H.timerId) clearInterval(H.timerId);
   H.timerId = null;
   $("board-timer").classList.remove("urgent");
-  $("board-timer").textContent = "--:--";
+  $("board-timer").classList.add("hidden");
 }
 
 function hostLog(text, reset = false) {
   if (reset) H.log = [];
   H.log.push(text);
-  const feed = $("board-live-feed");
-  let logBox = $("feed-log");
-  if (!logBox || reset) {
-    feed.innerHTML = `<div class="feed-log" id="feed-log"></div>`;
-    logBox = $("feed-log");
-    logBox.innerHTML = H.log.slice(0, -1).map((t) => `<div class="feed-line">${t}</div>`).join("");
-  }
-  const line = document.createElement("div");
-  line.className = "feed-line";
-  line.innerHTML = text;
-  logBox.appendChild(line);
-  logBox.scrollTop = logBox.scrollHeight;
+  renderPopup();
 }
 
 async function startGame() {
-  if (playerList().length === 0) return;
+  if (H.phase !== "lobby" || !S.cfg.ready || !gamers().length) return;
+  H.phase = "starting";
   SFX.fanfare();
   H.round = 0;
   H.winner = null;
   H.displayPos = {};
   await update(rref("meta"), { status: "playing" });
   buildBoard();
-  renderLeaderboard();
   showView("view-board-game");
   await announce("🏁 ¡Que comience la fiesta!", 1600);
-  await startQuestionRound();
+  await startTurn();
 }
 
 // ---------------------------------------------------------------------------
-// 10. ANFITRIÓN: RONDA DE TRIVIA (20 s, pregunta por nivel de cada jugador)
+// 10. ANFITRIÓN: TURNOS Y TRIVIA (solo contesta quien tiene el turno)
 // ---------------------------------------------------------------------------
 function pickQuestionIndex() {
   const list = bank();
   if (!list.length) return -1;
-  if (!H.usedQ.all) H.usedQ.all = new Set();
-  if (H.usedQ.all.size >= list.length) H.usedQ.all.clear();
+  if (H.usedQ.size >= list.length) H.usedQ.clear();
   let idx;
-  do { idx = Math.floor(Math.random() * list.length); } while (H.usedQ.all.has(idx));
-  H.usedQ.all.add(idx);
+  do { idx = Math.floor(Math.random() * list.length); } while (H.usedQ.has(idx));
+  H.usedQ.add(idx);
   return idx;
 }
 
-function turnPlayerFor(round) {
-  const list = playerList();
-  return list.length ? list[(round - 1) % list.length] : null;
+// Una "ronda" termina cuando todos tuvieron su turno.
+function advanceTurn() {
+  let waiting = gamers().filter((p) => !H.played[p.uid]);
+  let newLap = false;
+  if (!waiting.length || !H.lap) {
+    H.lap += 1;
+    H.played = {};
+    H.turnInLap = 0;
+    newLap = true;
+    waiting = gamers();
+  }
+  const turn = waiting[0] || null;
+  if (turn) H.played[turn.uid] = true;
+  H.turnUid = turn ? turn.uid : null;
+  H.turnInLap += 1;
+  const next = waiting[1] || gamers()[0] || null;
+  H.nextUid = next && next.uid !== H.turnUid ? next.uid : null;
+  return newLap;
 }
 
-async function startQuestionRound() {
-  setNextControls(false);
+async function startTurn() {
+  if (!gamers().length) { toast("No hay jugadores activos. Reactiva a alguien desde la pestaña del moderador."); return; }
+  await setNext(null);
+  H.phase = "turn";
+  await deliverSecretShot();
+  const newLap = advanceTurn();
   H.round += 1;
-  H.phase = "question";
   H.answers = {};
   H.questionClosed = false;
-  const idx = pickQuestionIndex();
-  const turn = turnPlayerFor(H.round);
-  H.qIdx = idx;
-  H.turnUid = turn ? turn.uid : null;
-  H.assign = {};
-  const assignPayload = {};
-  playerList().forEach((p) => {
-    H.assign[p.uid] = { idx };
-    assignPayload[p.uid] = { round: H.round, idx };
+  H.log = [];
+  clearTrail();
+  if (newLap) await dealSecretEnvelopes();
+  await update(rref(), { answers: null, steal: null, mg: null, socialIn: null });
+  const turn = S.players[H.turnUid];
+  const event = `🎯 Es turno de ${nameOf(turn)}`;
+  await writeState({
+    phase: "turn", round: H.round, lap: H.lap, turnInLap: H.turnInLap, played: H.played, turnUid: H.turnUid, nextUid: H.nextUid,
+    lastModShotLap: H.lastModShotLap, mg: null, mgRank: null, social: null, judge: null, stealers: null, winner: null, result: null, event
   });
-  await update(rref(), { assign: assignPayload, answers: null, steal: null, mg: null });
-  const endsAt = serverNow() + QUESTION_TIME_MS + 1500;
-  await writeState({ phase: "question", round: H.round, endsAt, startedAt: serverNow() + 1500, mg: null, stealers: null, winner: null, turnUid: H.turnUid, qIdx: idx });
-  const turnName = turn ? `${turn.avatar} ${turn.name}` : "—";
-  setBoardHeader(`RONDA ${H.round} • TRIVIA`, `🎯 Turno de ${turnName}: ¡todos respondan!`);
+  renderTurnBar();
+  renderTokens();
+  closePopup();
+  if (newLap && H.lap > 1 && S.cfg.drinks && H.lap % 2 === 1) await announce("💧 Pausa de agua: todos un vasito", 2200);
   SFX.alarm();
-  renderQuestionFeed();
+  await announce(`🎯 Turno de ${nameOf(turn)}`, 2200);
+  await startQuestion();
+}
+
+async function startQuestion() {
+  H.phase = "question";
+  H.qIdx = pickQuestionIndex();
+  const endsAt = serverNow() + QUESTION_TIME_MS + 1000;
+  await writeState({ phase: "question", endsAt, qIdx: H.qIdx, event: `❓ Contesta ${nameOf(S.players[H.turnUid])}` });
+  renderTurnBar();
+  popup(`q-${H.round}`, "❓ Pregunta", questionHtml(null));
   startHostTimer(endsAt, () => closeQuestion());
+  checkTurnAnswered();
 }
 
-function renderQuestionFeed() {
-  const feed = $("board-live-feed");
-  const list = playerList().filter((p) => H.assign[p.uid]);
-  const pending = list.filter((p) => !H.answers[p.uid]);
-  const done = list.filter((p) => H.answers[p.uid]);
-  feed.innerHTML = `
-    <div class="feed-title">⏳ Faltan por responder (${pending.length}/${list.length})</div>
-    <div class="roster-grid">
-      ${pending.map((p) => `<div class="roster-chip pending"><span class="chip-avatar">${p.avatar}</span>${escapeHtml(p.name)}</div>`).join("")}
-      ${done.map((p) => `<div class="roster-chip done"><span class="chip-avatar">${p.avatar}</span>${escapeHtml(p.name)} ✅</div>`).join("")}
-    </div>`;
+function questionHtml(result) {
+  const q = bank()[H.qIdx];
+  const p = S.players[H.turnUid];
+  if (!q || !p) return "";
+  return `<p class="tv-who">Contesta ${nameHtml(p)} <span class="pill-tag">${"⭐".repeat(q.d)} vale ${plural(q.d, "casilla")}</span></p>
+    <p class="tv-question">${escapeHtml(q.q)}</p>
+    <div class="tv-options">${q.opts.map((o, i) => {
+      const cls = !result ? "" : i === q.ans ? " right" : i === result.choice ? " wrong" : " dim";
+      const mark = !result ? "" : i === q.ans ? " ✅" : i === result.choice ? " ❌" : "";
+      return `<div class="tv-option opt-${i}${cls}"><span class="opt-letter">${LETTERS[i]}</span><span>${escapeHtml(o)}${mark}</span></div>`;
+    }).join("")}</div>`;
 }
 
-function checkAllAnswered() {
-  if (H.phase !== "question" || H.questionClosed) return;
-  const expected = activePlayers().filter((p) => H.assign[p.uid]);
-  if (expected.length > 0 && expected.every((p) => H.answers[p.uid])) {
-    setTimeout(() => closeQuestion(), 700);
-  }
+function checkTurnAnswered() {
+  if (H.phase === "question" && !H.questionClosed && H.answers[H.turnUid]) setTimeout(() => closeQuestion(), 500);
 }
 
-function stepsForTime(ms) {
-  if (ms < 5000) return 5;
-  if (ms < 10000) return 4;
-  if (ms < 15000) return 3;
-  if (ms <= QUESTION_TIME_MS) return 2;
-  return 0;
-}
-
-async function closeQuestion() {
-  if (H.questionClosed) return;
+async function closeQuestion(skipped = false) {
+  if (H.questionClosed || H.phase !== "question") return;
   H.questionClosed = true;
   stopHostTimer();
   H.phase = "resolving";
-  await writeState({ phase: "resolving" });
-  setBoardHeader(`RONDA ${H.round} • RESULTADOS`, "🎲 ¡Revisando respuestas!");
-  hostLog("📋 Resultados de la ronda:", true);
-
   const q = bank()[H.qIdx];
-  let steps = q ? q.d : 1;
-  const isOk = (uid) => {
-    const ans = H.answers[uid];
-    return !!(q && ans && ans.choice === q.ans && ans.ms <= QUESTION_TIME_MS + 500);
-  };
-  const turn = S.players[H.turnUid];
-  const thieves = playerList()
-    .filter((p) => p.uid !== H.turnUid && isOk(p.uid))
-    .sort((x, y) => H.answers[x.uid].ms - H.answers[y.uid].ms);
-  let moverUid = null;
-  let role = null;
-  if (turn && isOk(turn.uid)) { moverUid = turn.uid; role = "turn"; }
-  else if (thieves.length) { moverUid = thieves[0].uid; role = "steal"; }
-  const correctText = q ? q.opts[q.ans] : "";
-
-  playerList().forEach((p) => {
-    const ans = H.answers[p.uid];
-    const who = `${p.avatar} <strong>${escapeHtml(p.name)}</strong>${p.uid === H.turnUid ? " 🎯" : ""}`;
-    if (isOk(p.uid)) hostLog(`✅ ${who} acertó en ${(ans.ms / 1000).toFixed(1)} s`);
-    else hostLog(`❌ ${who} ${ans ? "falló" : "no respondió"}`);
-  });
-  hostLog(`📖 Respuesta correcta: <strong>${escapeHtml(correctText)}</strong>`);
-
-  const mover = moverUid ? S.players[moverUid] : null;
-  let note = "";
-  if (mover && mover.doubleActive) {
+  const p = S.players[H.turnUid];
+  const ans = H.answers[H.turnUid];
+  const ok = !!(q && ans && ans.choice === q.ans);
+  let steps = ok ? q.d : 0;
+  const doubled = ok && p.doubleActive;
+  if (doubled) {
     steps *= 2;
-    note = " 🎲x2";
-    await update(rref(`players/${moverUid}`), { doubleActive: false });
-    S.players[moverUid].doubleActive = false;
+    await givePlayerPatch(H.turnUid, { doubleActive: false });
   }
-  const resultPatch = {};
-  playerList().forEach((p) => {
-    const ans = H.answers[p.uid];
-    const isMover = p.uid === moverUid;
-    resultPatch[`players/${p.uid}/lastResult`] = {
-      round: H.round,
-      correct: isOk(p.uid),
-      steps: isMover ? steps : 0,
-      role: isMover ? role : null,
-      answered: !!ans,
-      seconds: ans ? Math.round(ans.ms / 100) / 10 : null,
-      correctText
-    };
-  });
-  await update(rref(), resultPatch);
-
-  if (mover && role === "steal") {
-    hostLog(`⚡ ¡${mover.avatar} <strong>${escapeHtml(mover.name)}</strong> robó el avance de ${turn ? escapeHtml(turn.name) : "el turno"} y avanza ${steps}${note}!`);
-    SFX.steal();
-  } else if (mover) {
-    hostLog(`🎯 ${mover.avatar} <strong>${escapeHtml(mover.name)}</strong> avanza ${steps} casilla${steps > 1 ? "s" : ""}${note}`);
-    SFX.coin();
-  } else {
-    hostLog("🙈 Nadie avanza en esta ronda.");
-    SFX.wrong();
-  }
-  await sleep(900);
-  const moves = mover ? [{ uid: moverUid, steps }] : [];
-  const finished = await runMovePipeline(moves);
-  if (finished) return;
+  const result = { uid: H.turnUid, ok, answered: !!ans, choice: ans ? ans.choice : -1, steps, correctText: q ? q.opts[q.ans] : "" };
+  await writeState({ phase: "resolving", result });
+  const verdict = ok
+    ? `✅ ${nameOf(p)} acertó y avanza ${plural(steps, "casilla")}${doubled ? " (Dado Doble)" : ""}`
+    : `❌ ${nameOf(p)} ${ans ? "falló" : "no contestó"}: no avanza`;
+  await setEvent(verdict);
+  popup(`r-${H.round}`, ok ? "✅ ¡Correcto!" : "❌ Incorrecto", questionHtml(result), { log: true });
+  hostLog(escapeHtml(verdict), true);
+  if (ok) SFX.coin(); else SFX.wrong();
+  await sleep(2200);
+  if (!ok && !skipped && S.cfg.drinks) await punish(H.turnUid, pickRandom([1, 1, 1, 2, "give"]), "por fallar la pregunta");
+  if (await runMovePipeline(ok ? [{ uid: H.turnUid, steps }] : [])) return;
   H.phase = "results";
-  H.nextAction = "minigame";
   await writeState({ phase: "results" });
-  setBoardHeader(`RONDA ${H.round} • RESULTADOS`, "✨ ¡Fichas movidas! Siguiente: minijuego");
-  setNextControls(true, "🎮 Continuar al Minijuego");
+  popup(`r2-${H.round}`, "📋 Así quedó el turno", "", { log: true, lb: true });
+  await setNext("🎮 Continuar al mini reto", "minigame");
+}
+
+// ---------------------------------------------------------------------------
+// 10B. CASTIGOS, SHOTS Y MODERADOR
+// ---------------------------------------------------------------------------
+const DRINK_TEXT = { 1: "un traguito", 2: "dos traguitos", 3: "un shot", give: "regala un traguito a quien quieras" };
+
+// Con bebidas: manda el trago. Sin bebidas: retrocede casillas. auto = lo decidió la app, no el moderador.
+async function punish(uid, level, why, auto = true, quiet = false) {
+  const p = S.players[uid];
+  if (!p) return;
+  if (!S.cfg.drinks) {
+    const back = level === "give" ? 1 : level;
+    hostLog(`⬅️ ${nameHtml(p)} retrocede ${plural(back, "casilla")} ${escapeHtml(why)}`);
+    await walk(uid, -back);
+    return;
+  }
+  let lvl = level;
+  let text = DRINK_TEXT[lvl];
+  if (auto && lvl === 3 && (p.shots || 0) >= MAX_AUTO_SHOTS) { lvl = 1; text = "un traguito y un vaso de agua"; }
+  if (p.sober) text = lvl === "give" ? text : lvl === 3 ? "un shot sin alcohol" : `${text} de refresco`;
+  const patch = { drink: { id: `${Date.now()}-${randInt(100, 999)}`, text, why } };
+  if (lvl === 3) patch.shots = (p.shots || 0) + 1;
+  else if (lvl !== "give") patch.sips = (p.sips || 0) + lvl;
+  await givePlayerPatch(uid, patch);
+  const icon = p.sober ? "🥤" : lvl === 3 ? "🥃" : "🍻";
+  hostLog(`${icon} ${nameHtml(p)}: ${text} ${escapeHtml(why)}`);
+  await setEvent(`${icon} ${nameOf(p)}: ${text} ${why}`);
+  SFX.item();
+  if (!quiet) await announce(`${icon} ${nameOf(p)}: ${text}`, 1900);
+}
+
+// Reparte un sobre a cada jugador; solo uno trae el poder. Descansa 3 rondas completas después de cada shot.
+async function dealSecretEnvelopes() {
+  const mod = S.cfg.modUid;
+  const resting = H.lastModShotLap > 0 && H.lap - H.lastModShotLap <= MOD_SHOT_REST;
+  const pool = gamers().filter((p) => p.uid !== mod);
+  const payload = {};
+  if (S.cfg.drinks && S.cfg.secretShot && S.players[mod] && !resting && !H.pendingModShot && pool.length) {
+    const online = pool.filter((p) => p.online !== false);
+    const chosen = pickRandom(online.length ? online : pool).uid;
+    pool.forEach((p) => { payload[p.uid] = { lap: H.lap, pick: p.uid === chosen }; });
+  }
+  await set(rref("secret"), payload);
+}
+
+function onSecretShot(lap) {
+  const resting = H.lastModShotLap > 0 && H.lap - H.lastModShotLap <= MOD_SHOT_REST;
+  if (!S.cfg.drinks || !S.cfg.secretShot || resting || H.pendingModShot || H.lap - lap > 1) return;
+  H.pendingModShot = true; // se entrega al empezar el siguiente turno, para no delatar a nadie
+}
+
+async function deliverSecretShot() {
+  if (!H.pendingModShot) return;
+  H.pendingModShot = false;
+  const mod = S.cfg.modUid;
+  if (!S.players[mod] || !S.cfg.drinks) return;
+  H.lastModShotLap = H.lap;
+  await set(rref("secret"), null);
+  await announce("🤫 Alguien le mandó un shot al moderador…", 2000);
+  await punish(mod, 3, "enviado en secreto. ¡Nunca sabrás por quién!");
+}
+
+function setMod(uid) {
+  if (!S.players[uid]) return Promise.resolve();
+  S.cfg.modUid = uid;
+  return update(rref("config"), { modUid: uid });
+}
+function crownFromTv(uid) {
+  if (H.crownArmed !== uid) {
+    H.crownArmed = uid;
+    toast(`👑 Toca otra vez para que ${S.players[uid].name} sea el moderador`);
+    setTimeout(() => { H.crownArmed = null; }, 4000);
+    return;
+  }
+  H.crownArmed = null;
+  setMod(uid).then(() => toast(`👑 ${S.players[uid].name} es el moderador`));
+}
+
+function handleModCmd(cmd) {
+  if (!cmd || cmd.uid !== S.cfg.modUid) return;
+  if (cmd.type === "start") startGame().catch(hostError);
+  else if (cmd.type === "next") onNextStep();
+  else if (cmd.type === "judge") resolveJudge(cmd).catch(hostError);
+  else if (cmd.type === "dq") toggleDq(cmd.target);
+  else if (cmd.type === "skip") skipPhase().catch(hostError);
+  else if (cmd.type === "crown") setMod(cmd.target);
+  else if (cmd.type === "reroll") rerollTod().catch(hostError);
+  else if (cmd.type === "pause") { if (S.players[cmd.target]) givePlayerPatch(cmd.target, { out: !S.players[cmd.target].out }); }
+  else if (["shot", "sip", "back", "fwd"].includes(cmd.type)) { H.itemQueue.push({ mod: true, ...cmd }); processItemQueue().catch(hostError); }
+}
+function hostError(err) { console.error(err); toast("Error: " + (err.code || err.message)); }
+
+async function skipPhase() {
+  if (H.phase === "question") await closeQuestion(true);
+  else if (H.phase === "minigame") await closeMinigame();
+  else if (H.phase === "social") await closeSocial([], "⏭️ El moderador saltó este reto");
+}
+
+// Bloques de moderación compartidos entre la TV y el celular del moderador.
+function judgeHtml(j) {
+  if (!j) return "";
+  if (j.kind === "comply") {
+    const p = S.players[j.uid] || { avatar: "", name: "" };
+    return `<div class="judge-box"><div class="feed-title">👑 Moderador: ¿${nameHtml(p)} cumplió?</div>
+      <div class="grid-2"><button type="button" class="btn btn-green push-btn" data-judge="ok">✅ Sí cumplió</button>
+      <button type="button" class="btn btn-red push-btn" data-judge="no">❌ No cumplió</button></div>
+      <button type="button" class="btn btn-ghost btn-sm btn-block mt-05" data-reroll="1">🔄 Cambiar tarjeta</button></div>`;
+  }
+  return `<div class="judge-box"><div class="feed-title">👑 Moderador: toca a quien perdió</div>
+    <div class="roster-grid">${gamers().map((p) => `<button type="button" class="roster-chip" data-judge="${p.uid}">${nameHtml(p)}</button>`).join("")}</div>
+    <button type="button" class="btn btn-ghost btn-sm btn-block mt-05" data-judge="none">Nadie perdió</button></div>`;
+}
+function dqHtml(rank) {
+  if (!rank || !rank.length) return "";
+  return `<div class="judge-box"><div class="feed-title">👑 Moderador: ¿alguien hizo trampa? Tócalo para quitarle el premio</div>
+    <div class="roster-grid">${rank.map((r) => {
+      const p = S.players[r.uid];
+      return p ? `<button type="button" class="roster-chip ${r.dq ? "dq" : "done"}" data-dq="${r.uid}">${nameHtml(p)}<span class="chip-level">${escapeHtml(r.text)}</span></button>` : "";
+    }).join("")}</div></div>`;
+}
+function bindModeration(box) {
+  const j = S.state && S.state.judge;
+  box.querySelectorAll("[data-judge]").forEach((b) => b.addEventListener("click", () => {
+    const v = b.getAttribute("data-judge");
+    box.querySelectorAll("[data-judge]").forEach((x) => { x.disabled = true; });
+    sendMod(j.kind === "comply" ? { type: "judge", id: j.id, ok: v === "ok" } : { type: "judge", id: j.id, target: v });
+  }));
+  box.querySelectorAll("[data-dq]").forEach((b) => b.addEventListener("click", () => sendMod({ type: "dq", target: b.getAttribute("data-dq") })));
+  box.querySelectorAll("[data-reroll]").forEach((b) => b.addEventListener("click", () => sendMod({ type: "reroll" })));
+}
+async function sendMod(cmd) {
+  SFX.click();
+  if (S.role === "host") { handleModCmd({ ...cmd, uid: S.cfg.modUid }); return; }
+  try { await push(rref("modCmd"), { ...cmd, uid: S.uid, at: Date.now() }); }
+  catch (err) { toast("No se envió, intenta otra vez."); }
+}
+
+async function resolveJudge(cmd) {
+  const st = S.state;
+  const j = st && st.judge;
+  if (H.phase !== "social" || !j || j.id !== cmd.id) return;
+  if (j.kind === "comply") {
+    const p = S.players[j.uid];
+    if (cmd.ok) await closeSocial([], `✅ ${nameOf(p)} cumplió y avanza 2 casillas`, [{ uid: j.uid, steps: 2 }]);
+    else await closeSocial([j.uid], `❌ ${nameOf(p)} no cumplió`);
+  } else {
+    const p = S.players[cmd.target];
+    await closeSocial(p ? [cmd.target] : [], p ? `😅 Perdió ${nameOf(p)}` : "🙌 Nadie perdió");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -845,18 +1091,22 @@ async function walk(uid, delta) {
   const p = S.players[uid];
   if (!p || delta === 0) return;
   let pos = H.displayPos[uid] != null ? H.displayPos[uid] : (p.pos || 1);
-  const target = Math.max(1, Math.min(GOAL, pos + delta));
+  const target = Math.max(1, Math.min(goal(), pos + delta));
   const dir = target > pos ? 1 : -1;
+  if (target === pos) return;
+  await setEvent(`${nameOf(p)} ${dir > 0 ? "avanza" : "retrocede"} ${plural(Math.abs(target - pos), "casilla")}: ${pos} ➜ ${target}`);
+  markTrail(pos);
   while (pos !== target) {
     pos += dir;
     H.displayPos[uid] = pos;
     renderTokens();
+    markTrail(pos);
     bounceToken(uid);
     SFX.hop();
     await sleep(STEP_DELAY_MS);
   }
   await setPos(uid, target);
-  if (target >= GOAL && !H.winner) H.winner = uid;
+  if (target >= goal() && !H.winner) H.winner = uid;
 }
 
 async function teleport(uid, target) {
@@ -891,16 +1141,23 @@ async function applyTileEffect(uid, stealQueue) {
   const type = tileType(pos);
   const who = `${p.avatar} <strong>${escapeHtml(p.name)}</strong>`;
   flashTile(pos);
-  if (type === "star") {
+  if (type === "tod") {
+    hostLog(`🎭 ${who} cayó en Verdad o Reto: le toca en el siguiente mini reto`);
+    H.forcedTod = uid;
+    SFX.item();
+  } else if (type === "shot") {
+    await punish(uid, 3, "por caer en la Casilla Shot");
+  } else if (type === "star") {
     SFX.star();
     await givePlayerPatch(uid, { stars: (p.stars || 0) + 1 });
     hostLog(`⭐ ${who} cayó en Casilla Estrella: +1 estrella y +2 casillas`);
     await sleep(400);
     await walk(uid, 2);
   } else if (type === "pipe") {
-    const next = TILES.pipe.find((t) => t > pos);
+    const next = TILES.pipe.find((t) => t > pos && t < goal());
     if (next) {
       hostLog(`🟢 ${who} entró a la Tubería Warp: ¡salta de la ${pos} a la ${next}!`);
+      await setEvent(`🟢 ${nameOf(p)} tomó un atajo: ${pos} ➜ ${next}`);
       await teleport(uid, next);
     } else {
       hostLog(`🟢 ${who} está en la última Tubería. ¡Sin salida esta vez!`);
@@ -917,7 +1174,7 @@ async function applyTileEffect(uid, stealQueue) {
     await givePlayerPatch(uid, { [`items/${item}`]: (items[item] || 0) + 1 });
     hostLog(`🎁 ${who} abrió un Bloque Sorpresa: ${ITEMS[item].icon} ${ITEMS[item].name}`);
   } else if (type === "steal") {
-    if (playerList().filter((x) => x.uid !== uid).length > 0) {
+    if (gamers().filter((x) => x.uid !== uid).length > 0) {
       hostLog(`🏴‍☠️ ${who} cayó en Casilla Pirata: ¡elegirá a quién robar!`);
       stealQueue.push(uid);
     }
@@ -927,6 +1184,7 @@ async function applyTileEffect(uid, stealQueue) {
 
 // Mueve a los jugadores en orden, aplica casillas y robos. Devuelve true si alguien ganó.
 async function runMovePipeline(moves) {
+  while (H.busy) await sleep(100);
   H.busy = true;
   const stealQueue = [];
   for (const m of moves) {
@@ -939,8 +1197,7 @@ async function runMovePipeline(moves) {
   }
   if (!H.winner && stealQueue.length) await runStealPhase(stealQueue);
   H.busy = false;
-  if (H.winner) { await finishGame(); return true; }
-  await processItemQueue();
+  if (!H.winner) await processItemQueue();
   if (H.winner) { await finishGame(); return true; }
   return false;
 }
@@ -953,7 +1210,7 @@ async function runStealPhase(stealers) {
   H.stealChoices = {};
   const endsAt = serverNow() + STEAL_TIME_MS;
   await writeState({ phase: "steal", stealers: stealersMap, endsAt });
-  setBoardHeader(`RONDA ${H.round} • ROBO PIRATA`, "🏴‍☠️ ¡Elijan a quién robarle 3 casillas!");
+  await setEvent(`🏴‍☠️ ${stealers.map((u) => nameOf(S.players[u])).join(" y ")} elige a quién robarle 3 casillas`);
   SFX.steal();
   startHostTimer(endsAt, () => {}, true);
   while (serverNow() < endsAt && !stealers.every((u) => H.stealChoices[u] && H.stealChoices[u].round === H.round)) {
@@ -964,7 +1221,7 @@ async function runStealPhase(stealers) {
     if (H.winner) break;
     const thief = S.players[uid];
     if (!thief) continue;
-    const others = playerList().filter((x) => x.uid !== uid);
+    const others = gamers().filter((x) => x.uid !== uid);
     if (!others.length) continue;
     const choice = H.stealChoices[uid];
     let targetUid = choice && choice.round === H.round && S.players[choice.target] && choice.target !== uid ? choice.target : null;
@@ -987,18 +1244,18 @@ async function runStealPhase(stealers) {
     await walk(targetUid, -3);
     await walk(uid, 3);
   }
-  await writeState({ stealers: null });
+  await writeState({ phase: "resolving", stealers: null });
 }
 
 // ---------------------------------------------------------------------------
 // 12. ANFITRIÓN: ÍTEMS USADOS DESDE EL CELULAR
 // ---------------------------------------------------------------------------
 async function processItemQueue() {
-  if (S.role !== "host" || H.busy || H.phase === "finished" || H.phase === "lobby") return;
+  if (S.role !== "host" || H.busy || ["finished", "lobby", "starting"].includes(H.phase)) return;
   H.busy = true;
   while (H.itemQueue.length && !H.winner) {
     const use = H.itemQueue.shift();
-    await remove(rref(`itemUse/${use.key}`));
+    if (use.mod) { await applyModAction(use); continue; }
     const user = S.players[use.uid];
     if (!user) continue;
     const items = user.items || {};
@@ -1029,93 +1286,183 @@ async function processItemQueue() {
     renderLeaderboard();
   }
   H.busy = false;
+  if (H.winner && !["resolving", "awarding", "steal"].includes(H.phase)) await finishGame();
+}
+
+// Acciones libres del moderador: mandar tragos y dar o quitar casillas.
+async function applyModAction(cmd) {
+  const p = S.players[cmd.target];
+  if (!p) return;
+  if (cmd.type === "shot" || cmd.type === "sip") {
+    if (S.cfg.drinks) await punish(cmd.target, cmd.type === "shot" ? 3 : 1, "por orden del moderador", false);
+    return;
+  }
+  hostLog(`👑 El moderador ${cmd.type === "back" ? "le quitó" : "le dio"} 2 casillas a ${nameHtml(p)}`);
+  await walk(cmd.target, cmd.type === "back" ? -2 : 2);
 }
 
 // ---------------------------------------------------------------------------
-// 13. ANFITRIÓN: MINIJUEGO SIMULTÁNEO PARA TODOS
+// 13. ANFITRIÓN: MINI RETOS (DE CELULAR Y DE GRUPO)
 // ---------------------------------------------------------------------------
+function weightedPick(defs, keys, recent) {
+  const fresh = keys.filter((k) => !recent.includes(k));
+  const pool = fresh.length ? fresh : keys;
+  let r = Math.random() * pool.reduce((s, k) => s + defs[k].weight, 0);
+  for (const k of pool) { r -= defs[k].weight; if (r <= 0) return k; }
+  return pool[pool.length - 1];
+}
+
+function pickMiniReto() {
+  if (H.forcedTod && S.players[H.forcedTod] && !S.players[H.forcedTod].out && S.cfg.social) return { social: "tod" };
+  const canSocial = S.cfg.social && gamers().length >= 2;
+  const goSocial = canSocial && !H.lastWasSocial && Math.random() < 0.8;
+  H.lastWasSocial = goSocial;
+  if (goSocial) {
+    const keys = Object.keys(SOCIAL).filter((k) => S.cfg.drinks || !SOCIAL[k].drinks);
+    const type = weightedPick(SOCIAL, keys, H.recentSocial);
+    H.recentSocial = [type, ...H.recentSocial].slice(0, Math.min(5, keys.length - 1));
+    return { social: type };
+  }
+  const canPhysical = S.cfg.physical && H.round - H.lastPhysical >= PHYSICAL_REST;
+  const keys = Object.keys(MINIGAMES).filter((k) => !MINIGAMES[k].physical || (canPhysical && !(k === "jump" && H.jumpDone)));
+  const type = weightedPick(MINIGAMES, keys, H.recentMg);
+  H.recentMg = [type, ...H.recentMg].slice(0, 6);
+  if (MINIGAMES[type].physical) H.lastPhysical = H.round;
+  if (type === "jump") H.jumpDone = true;
+  return { mg: type };
+}
+
+// Reparte tarjetas sin repetir hasta agotar la lista.
+function drawCard(deck, list) {
+  if (!H.decks[deck] || !H.decks[deck].length) H.decks[deck] = shuffle(list);
+  return H.decks[deck].pop();
+}
+
 async function startMinigame() {
-  setNextControls(false);
-  const types = Object.keys(MINIGAMES).filter((t) => t !== H.lastMg);
-  const type = pickRandom(types);
-  H.lastMg = type;
+  await setNext(null);
+  const pick = pickMiniReto();
+  if (pick.social) { await startSocial(pick.social); return; }
+  const type = pick.mg;
   const def = MINIGAMES[type];
   H.phase = "minigame-intro";
   H.mgSubs = {};
   H.mgDQ = new Set();
   H.mgClosed = false;
-  H.mgRanking = [];
   await update(rref(), { mg: null });
+  await writeState({ phase: "minigame-intro", event: `🎮 Mini reto para todos: ${def.title}` });
+  renderTurnBar();
   SFX.alarm();
-  await announce("🎮 ¡MINIJUEGO PARA TODOS!", 2000);
+  await announce(`${def.emoji} ${def.title}`, 2000);
   const startAt = serverNow() + 4000;
   const endsAt = startAt + def.duration * 1000;
-  const mg = { id: `${H.round}-${type}-${Date.now()}`, type, startAt, endsAt };
-  if (type === "words") mg.letter = pickRandom(WORD_LETTERS);
-  if (type === "color") mg.challenge = pickRandom(PHYSICAL_CHALLENGES);
+  const mg = { id: `${H.round}-${type}-${Date.now()}`, type, startAt, endsAt, ...mgData(type) };
   H.mg = mg;
   H.phase = "minigame";
   await writeState({ phase: "minigame", mg, endsAt });
-  setBoardHeader(`RONDA ${H.round} • MINIJUEGO`, `${def.emoji} ${def.title}`);
   renderMinigameFeed();
-  startHostTimer(endsAt, () => {
-    setTimeout(() => closeMinigame(), 1800);
-  }, true);
-  const countdownTimer = setInterval(() => {
-    const left = startAt - serverNow();
-    if (left <= 0) { clearInterval(countdownTimer); SFX.coin(); renderMinigameFeed(); return; }
-    SFX.tick();
-  }, 1000);
+  startHostTimer(endsAt, () => { setTimeout(() => closeMinigame(), 1500); }, true);
+  setTimeout(() => { if (H.mg === mg) { SFX.coin(); renderMinigameFeed(); } }, 4100);
+}
+
+function mgData(type) {
+  if (type === "words") return { letter: pickRandom(WORD_LETTERS) };
+  if (type === "color") return { challenge: drawCard("color", PHYSICAL_CHALLENGES) };
+  if (type === "letters") return { base: drawCard("letters", Object.keys(party().letras)) };
+  if (type === "anagram") {
+    return { words: [0, 1, 2].map(() => {
+      const card = drawCard("anagram", party().anagramas);
+      let mix;
+      do { mix = shuffle(card[0].split("")).join(""); } while (mix === card[0]);
+      return { mix, hint: card[1], ok: [card[0]].concat(card[2] ? card[2].split(" ") : []) };
+    }) };
+  }
+  if (type === "math") return { ops: Array.from({ length: 20 }, (_, i) => makeOperation(i)) };
+  if (type === "target") return makeTarget();
+  if (type === "memory") return { digits: [4, 5, 6, 7, 8].map((n) => Array.from({ length: n }, () => randInt(0, 9)).join("")) };
+  return {};
+}
+
+function makeOperation(i) {
+  const hard = i >= 5;
+  const kind = pickRandom(["+", "-", "×"]);
+  let a = randInt(hard ? 15 : 5, hard ? 80 : 30);
+  let b = randInt(hard ? 11 : 3, hard ? 60 : 20);
+  if (kind === "×") { a = randInt(3, hard ? 15 : 9); b = randInt(3, 9); }
+  if (kind === "-" && b > a) [a, b] = [b, a];
+  const ans = kind === "+" ? a + b : kind === "-" ? a - b : a * b;
+  const opts = new Set([ans]);
+  while (opts.size < 4) { const o = ans + pickRandom([-10, -3, -2, -1, 1, 2, 3, 10]); if (o >= 0) opts.add(o); }
+  return { t: `${a} ${kind} ${b}`, ans, opts: shuffle([...opts]) };
+}
+
+function applyOp(a, op, b) { return op === "+" ? a + b : op === "-" ? a - b : a * b; }
+
+// Cuatro números y una meta que siempre se puede lograr usándolos todos.
+function makeTarget() {
+  for (;;) {
+    const nums = Array.from({ length: 4 }, () => randInt(1, 10));
+    let acc = nums[0];
+    let ok = true;
+    const steps = [];
+    for (let i = 1; i < 4; i++) {
+      const op = pickRandom(["+", "-", "×"]);
+      const r = applyOp(acc, op, nums[i]);
+      if (r <= 0) { ok = false; break; }
+      steps.push(`${acc} ${op} ${nums[i]} = ${r}`);
+      acc = r;
+    }
+    if (ok && acc >= 12 && acc <= 60) return { nums: shuffle(nums), target: acc, solution: steps.join(", ") };
+  }
 }
 
 function mgTargetText(mg) {
-  if (!mg) return "";
-  if (mg.type === "words") return `<div class="big-letter">${mg.letter}</div><p class="text-muted">Palabras de 3 letras o más que empiecen con <strong>${mg.letter}</strong></p>`;
-  if (mg.type === "color") return `<div class="cartoon-title" style="font-size:1.8rem">${escapeHtml(mg.challenge)}</div>`;
-  if (mg.type === "jump") return `<div class="cartoon-title" style="font-size:1.8rem">🦘 ¡15 saltos y LISTO!</div>`;
-  if (mg.type === "clock") return `<div class="cartoon-title" style="font-size:1.8rem">🎯 Meta: 7.00 s</div>`;
+  if (mg.type === "words") return `<div class="big-letter">${mg.letter}</div><p>Palabras de 3 letras o más que empiecen con <strong>${mg.letter}</strong></p>`;
+  if (mg.type === "letters") return `<div class="letter-row">${mg.base.split("").map((c) => `<span class="letter-tile">${c.toUpperCase()}</span>`).join("")}</div>`;
+  if (mg.type === "target") return `<div class="big-letter">🎯 ${mg.target}</div><div class="letter-row">${mg.nums.map((n) => `<span class="letter-tile">${n}</span>`).join("")}</div>`;
+  if (mg.type === "color") return `<p class="tv-question">${escapeHtml(mg.challenge)}</p>`;
+  if (mg.type === "clock") return `<p class="tv-question">🎯 Meta: 7.00 s</p>`;
   return "";
+}
+
+function waitingChips(list, doneMap) {
+  return `<div class="roster-grid compact">${list.map((p) => `<div class="roster-chip ${doneMap[p.uid] ? "done" : "pending"}">${nameHtml(p)}${doneMap[p.uid] ? " ✅" : ""}</div>`).join("")}</div>`;
 }
 
 function renderMinigameFeed() {
   if (H.phase !== "minigame" || !H.mg) return;
   const def = MINIGAMES[H.mg.type];
-  const list = playerList();
   const started = serverNow() >= H.mg.startAt;
-  $("board-live-feed").innerHTML = `
-    <div class="mg-board-banner">
-      <div class="mg-emoji">${def.emoji}</div>
-      <p class="text-muted">${def.desc}</p>
-      ${mgTargetText(H.mg)}
-      <p class="mt-05"><strong>${started ? "¡YA! 🚀" : "Prepárense… ⏳"}</strong></p>
-    </div>
-    <div class="feed-title">📨 Resultados recibidos (${Object.keys(H.mgSubs).length}/${list.length})</div>
-    <div class="roster-grid">
-      ${list.map((p) => `<div class="roster-chip ${H.mgSubs[p.uid] ? "done" : "pending"}"><span class="chip-avatar">${p.avatar}</span>${escapeHtml(p.name)}${H.mgSubs[p.uid] ? " ✅" : ""}</div>`).join("")}
-    </div>`;
+  popup(`mg-${H.mg.id}`, `${def.emoji} ${def.title}`, `
+    <div class="mg-board-banner"><p class="tv-rules">${def.desc}</p>${mgTargetText(H.mg)}
+      <p class="mt-05"><strong>${started ? "¡YA! 🚀 Jueguen en su celular" : "Prepárense… ⏳"}</strong></p></div>
+    <div class="feed-title">📨 Terminaron ${Object.keys(H.mgSubs).length} de ${gamers().length}</div>${waitingChips(gamers(), H.mgSubs)}`);
 }
 
 function checkAllMgSubmitted() {
   if (H.phase !== "minigame" || H.mgClosed) return;
   const expected = activePlayers();
-  if (expected.length > 0 && expected.every((p) => H.mgSubs[p.uid])) {
-    setTimeout(() => closeMinigame(), 900);
-  }
+  if (expected.length > 0 && expected.every((p) => H.mgSubs[p.uid])) setTimeout(() => closeMinigame(), 900);
 }
 
-function computeMgRanking() {
+function mgEntries() {
   const def = MINIGAMES[H.mg.type];
   return Object.entries(H.mgSubs)
-    .filter(([uid, sub]) => S.players[uid] && sub && typeof sub.score === "number" && !sub.fail && !H.mgDQ.has(uid))
-    .map(([uid, sub]) => ({ uid, score: sub.score, at: sub.at || 0, extra: sub.extra || null }))
+    .filter(([uid, sub]) => S.players[uid] && sub && typeof sub.score === "number" && !sub.fail)
+    .map(([uid, sub]) => ({ uid, score: sub.score, at: sub.at || 0, extra: sub.extra || {} }))
     .sort((a, b) => (def.better === "high" ? b.score - a.score : a.score - b.score) || a.at - b.at);
 }
+function computeMgRanking() { return mgEntries().filter((r) => !H.mgDQ.has(r.uid)); }
 
 function formatMgScore(type, score, extra) {
+  const list = extra.words && extra.words.length ? ` (${extra.words.slice(0, 8).join(", ")}${extra.words.length > 8 ? "…" : ""})` : "";
   if (type === "mash") return `${score} toques`;
-  if (type === "words") return `${score} palabras${extra && extra.words ? " (" + escapeHtml(extra.words.slice(0, 6).join(", ")) + (extra.words.length > 6 ? "…" : "") + ")" : ""}`;
+  if (type === "words") return plural(score, "palabra") + list;
+  if (type === "letters") return plural(score, "punto") + list;
+  if (type === "anagram") return `${plural(extra.n || 0, "palabra")} en ${(extra.ms / 1000).toFixed(1)} s`;
+  if (type === "math" || type === "stroop") return plural(score, "acierto");
+  if (type === "memory") return `${score} dígitos`;
   if (type === "reflex") return `${score} ms`;
-  if (type === "clock") return `${extra && extra.time ? (extra.time / 1000).toFixed(2) + " s" : ""} (±${(score / 1000).toFixed(2)} s)`;
+  if (type === "clock") return `${(extra.time / 1000).toFixed(2)} s (±${(score / 1000).toFixed(2)})`;
   return `${(score / 1000).toFixed(1)} s`;
 }
 
@@ -1124,84 +1471,188 @@ async function closeMinigame() {
   H.mgClosed = true;
   stopHostTimer();
   H.phase = "mg-results";
-  await writeState({ phase: "mg-results" });
-  renderMgResults();
-  setBoardHeader(`RONDA ${H.round} • MINIJUEGO`, `🏅 Resultados: ${MINIGAMES[H.mg.type].title}`);
-  H.nextAction = "award";
-  setNextControls(true, "🏅 Entregar Premios y Continuar");
+  await writeState({ phase: "mg-results", event: `🏅 Resultados de ${MINIGAMES[H.mg.type].title}` });
+  renderTurnBar();
+  await renderMgResults();
+  await setNext("🏅 Entregar premios", "award");
 }
 
-function renderMgResults() {
+async function renderMgResults() {
   const def = MINIGAMES[H.mg.type];
-  H.mgRanking = computeMgRanking();
-  const medals = ["🥇", "🥈", "🥉"];
-  const fails = Object.entries(H.mgSubs).filter(([uid, sub]) => S.players[uid] && sub && sub.fail);
-  const missing = playerList().filter((p) => !H.mgSubs[p.uid]);
-  const rankingHtml = H.mgRanking.map((r, i) => {
-    const p = S.players[r.uid];
-    const prize = i < 3 ? ` · +${MG_PRIZES[i]} casillas` : "";
-    return `<div class="lb-row ${i === 0 ? "first" : ""}"><span>${medals[i] || (i + 1) + "."} ${p.avatar} ${escapeHtml(p.name)}</span><span>${formatMgScore(H.mg.type, r.score, r.extra)}${prize}</span></div>`;
-  }).join("") || `<p class="text-muted">Nadie logró un resultado válido.</p>`;
-  const moderation = def.physical ? `
-    <div class="feed-title mt-1">👀 Moderación del anfitrión: toca a quien NO cumplió el reto para descalificarlo</div>
-    <div class="roster-grid">
-      ${Object.keys(H.mgSubs).filter((uid) => S.players[uid] && !H.mgSubs[uid].fail).map((uid) => {
-        const p = S.players[uid];
-        return `<button type="button" class="roster-chip ${H.mgDQ.has(uid) ? "dq" : "done"}" data-dq="${uid}"><span class="chip-avatar">${p.avatar}</span>${escapeHtml(p.name)}</button>`;
-      }).join("")}
-    </div>` : "";
-  const extras = [
-    fails.length ? `<p class="text-sm mt-05">💥 Se adelantaron / fallaron: ${fails.map(([uid]) => S.players[uid].avatar + " " + escapeHtml(S.players[uid].name)).join(", ")}</p>` : "",
-    missing.length ? `<p class="text-sm mt-05">💤 Sin resultado: ${missing.map((p) => p.avatar + " " + escapeHtml(p.name)).join(", ")}</p>` : ""
-  ].join("");
-  $("board-live-feed").innerHTML = `<div class="feed-title">${def.emoji} ${def.title}</div><div class="leaderboard-list">${rankingHtml}</div>${extras}${moderation}`;
-  $("board-live-feed").querySelectorAll("[data-dq]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const uid = btn.getAttribute("data-dq");
-      if (H.mgDQ.has(uid)) H.mgDQ.delete(uid); else H.mgDQ.add(uid);
-      SFX.click();
-      renderMgResults();
-    });
-  });
+  const entries = mgEntries();
+  S.state.mgRank = entries.map((r) => ({ uid: r.uid, text: formatMgScore(H.mg.type, r.score, r.extra), dq: H.mgDQ.has(r.uid) }));
+  const ranking = computeMgRanking();
+  const missing = gamers().filter((p) => !entries.some((r) => r.uid === p.uid));
+  const rows = ranking.map((r, i) => `<div class="lb-row ${i === 0 ? "first" : ""}"><span>${MEDALS[i] || (i + 1) + "."} ${nameHtml(S.players[r.uid])}</span>
+    <span>${escapeHtml(formatMgScore(H.mg.type, r.score, r.extra))}${i < 3 ? ` · <strong>+${MG_PRIZES[i]}</strong>` : ""}</span></div>`).join("");
+  const solution = H.mg.type === "anagram" ? `Eran: ${H.mg.words.map((w) => w.ok[0]).join(", ")}` : H.mg.type === "target" ? `Una solución: ${H.mg.solution}` : "";
+  popup(`mgr-${H.mg.id}`, `🏅 ${def.title}`, `<div class="leaderboard-list">${rows || "<p>Nadie logró un resultado válido.</p>"}</div>
+    ${solution ? `<p class="text-sm mt-05">💡 ${escapeHtml(solution)}</p>` : ""}
+    ${missing.length ? `<p class="text-sm mt-05">💤 Sin resultado: ${missing.map(nameHtml).join(", ")}</p>` : ""}`);
+  await writeState({ mgRank: S.state.mgRank });
+}
+
+function toggleDq(uid) {
+  if (H.phase !== "mg-results") return;
+  if (H.mgDQ.has(uid)) H.mgDQ.delete(uid); else H.mgDQ.add(uid);
+  renderMgResults().catch(hostError);
 }
 
 async function awardMinigame() {
-  setNextControls(false);
+  await setNext(null);
   H.phase = "awarding";
-  await writeState({ phase: "awarding" });
-  H.mgRanking = computeMgRanking();
-  hostLog(`🏅 Premios de ${MINIGAMES[H.mg.type].title}:`, true);
+  const title = MINIGAMES[H.mg.type].title;
+  await writeState({ phase: "awarding", mgRank: null, event: `🏅 Premios de ${title}` });
+  renderTurnBar();
+  popup(`aw-${H.round}`, "🏅 Premios", "", { log: true });
+  hostLog(`🏅 Premios de ${title}:`, true);
+  const ranking = computeMgRanking();
   const moves = [];
   const patch = {};
-  H.mgRanking.forEach((r, i) => {
-    const p = S.players[r.uid];
-    const prize = i < 3 ? MG_PRIZES[i] : 0;
-    patch[`players/${r.uid}/lastMg`] = { round: H.round, place: i + 1, prize, scoreText: formatMgScore(H.mg.type, r.score, r.extra).replace(/<[^>]+>/g, "") };
-    if (prize > 0) {
-      moves.push({ uid: r.uid, steps: prize });
-      hostLog(`${["🥇", "🥈", "🥉"][i]} ${p.avatar} <strong>${escapeHtml(p.name)}</strong> +${prize} casillas`);
-    }
+  gamers().forEach((p) => {
+    const place = ranking.findIndex((r) => r.uid === p.uid);
+    const prize = place >= 0 && place < 3 ? MG_PRIZES[place] : 0;
+    patch[`players/${p.uid}/lastMg`] = { round: H.round, place: place + 1, prize };
   });
-  playerList().forEach((p) => {
-    if (!H.mgRanking.find((r) => r.uid === p.uid)) patch[`players/${p.uid}/lastMg`] = { round: H.round, place: 0, prize: 0, scoreText: "" };
+  ranking.slice(0, 3).forEach((r, i) => {
+    moves.push({ uid: r.uid, steps: MG_PRIZES[i] });
+    hostLog(`${MEDALS[i]} ${nameHtml(S.players[r.uid])} +${plural(MG_PRIZES[i], "casilla")}`);
   });
   await update(rref(), patch);
   if (moves.length) SFX.coin();
   await sleep(700);
-  const finished = await runMovePipeline(moves);
-  if (finished) return;
+  if (await runMovePipeline(moves)) return;
+  await endRetos();
+}
+
+async function endRetos() {
   H.phase = "round-end";
-  H.nextAction = "question";
   await writeState({ phase: "round-end" });
-  setBoardHeader(`RONDA ${H.round} • FIN`, "🎉 ¡Ronda terminada! ¿Listos para la siguiente pregunta?");
-  setNextControls(true, `➡️ Continuar a la Ronda ${H.round + 1}`);
+  popup(`end-${H.round}`, "📋 Así quedó el turno", "", { log: true, lb: true });
+  const n = S.players[H.nextUid];
+  await setNext(n ? `➡️ Sigue ${nameOf(n)}` : "➡️ Siguiente turno", "turn");
+}
+
+// --- Juegos de grupo: los modera el moderador o votan todos en su celular ---
+async function startSocial(type) {
+  const def = SOCIAL[type];
+  const uid = type === "tod" && H.forcedTod && S.players[H.forcedTod] ? H.forcedTod : H.turnUid;
+  if (type === "tod") H.forcedTod = null;
+  H.phase = "minigame-intro";
+  H.socialIn = {};
+  await update(rref(), { socialIn: null });
+  await writeState({ phase: "minigame-intro", event: `${def.emoji} ${def.title}` });
+  renderTurnBar();
+  SFX.alarm();
+  await announce(`${def.emoji} ${def.title}`, 2000);
+  const social = { id: `${H.round}-${type}-${Date.now()}`, type, uid, stage: "do", text: "" };
+  const p = S.players[uid];
+  if (type === "cari") social.text = `Caricachupas… presenta… nombres de… ${drawCard("cari", party().caricachupas)}`;
+  if (type === "nunca") social.text = drawCard("nunca", party().nunca);
+  if (type === "probable") social.text = drawCard("probable", party().probable);
+  if (type === "tod") { social.stage = "pick"; social.text = `${nameOf(p)}, ¿verdad o reto?`; }
+  let endsAt = null;
+  if (type === "tod" || def.vote) endsAt = serverNow() + SOCIAL_TIME_MS;
+  const judge = type === "tod" || def.vote ? null : { id: social.id, kind: "loser" };
+  H.social = social;
+  H.phase = "social";
+  await writeState({ phase: "social", social, judge, endsAt, event: type === "tod" ? social.text : `${def.emoji} ${def.title}${def.vote ? ": contesten en su celular" : `: empieza ${nameOf(p)}`}` });
+  renderTurnBar();
+  renderSocialFeed();
+  if (endsAt) startHostTimer(endsAt, () => (type === "tod" ? pickTod(pickRandom(["verdad", "reto"])) : closeVote()).catch(hostError), true);
+}
+
+function renderSocialFeed() {
+  const s = H.social;
+  if (H.phase !== "social" || !s) return;
+  const def = SOCIAL[s.type];
+  popup(`so-${s.id}-${s.stage}`, `${def.emoji} ${def.title}`, `<p class="tv-rules">${def.desc}</p>
+    ${s.text ? `<p class="tv-question">${escapeHtml(s.text)}</p>` : ""}
+    ${def.vote ? waitingChips(gamers(), H.socialIn) : ""}`);
+}
+
+function onSocialInput() {
+  const s = H.social;
+  if (H.phase !== "social" || !s) return;
+  if (s.type === "tod" && s.stage === "pick") {
+    const v = H.socialIn[s.uid];
+    if (v && v.id === s.id) pickTod(v.v).catch(hostError);
+    return;
+  }
+  if (!SOCIAL[s.type].vote) return;
+  renderSocialFeed();
+  const expected = activePlayers();
+  if (expected.length && expected.every((p) => H.socialIn[p.uid])) closeVote().catch(hostError);
+}
+
+function todCard(kind) {
+  const b = party();
+  const spicy = S.cfg.spicy;
+  return kind === "verdad"
+    ? drawCard("verdad" + spicy, spicy ? b.verdades.concat(b.verdadesPicantes) : b.verdades)
+    : drawCard("reto" + spicy, spicy ? b.retos.concat(b.retosPicantes) : b.retos);
+}
+async function pickTod(kind) {
+  const s = H.social;
+  if (H.phase !== "social" || s.type !== "tod" || s.stage !== "pick") return;
+  stopHostTimer();
+  s.stage = "do";
+  s.choice = kind === "verdad" ? "verdad" : "reto";
+  await showTod();
+}
+async function rerollTod() {
+  if (H.phase === "social" && H.social.type === "tod" && H.social.stage === "do") await showTod();
+}
+async function showTod() {
+  const s = H.social;
+  const p = S.players[s.uid];
+  s.text = todCard(s.choice);
+  const label = s.choice === "verdad" ? "🗣️ Verdad" : "🔥 Reto";
+  await writeState({ social: s, endsAt: null, judge: { id: s.id, kind: "comply", uid: s.uid }, event: `${label} para ${nameOf(p)}` });
+  renderTurnBar();
+  popup(`so-${s.id}-${s.text}`, `${label} para ${nameOf(p)}`, `<p class="tv-question">${escapeHtml(s.text)}</p>`);
+}
+
+async function closeVote() {
+  const s = H.social;
+  if (H.phase !== "social" || !SOCIAL[s.type].vote) return;
+  const votes = Object.entries(H.socialIn).filter(([uid, v]) => S.players[uid] && v && v.id === s.id);
+  if (s.type === "nunca") {
+    const yes = votes.filter(([, v]) => v.v === "si").map(([uid]) => uid);
+    await closeSocial(yes, yes.length ? `🙋 Sí lo han hecho: ${yes.map((u) => nameOf(S.players[u])).join(", ")}` : "😇 Nadie lo ha hecho… o nadie confesó", [], 1);
+    return;
+  }
+  const count = {};
+  votes.forEach(([, v]) => { if (S.players[v.v]) count[v.v] = (count[v.v] || 0) + 1; });
+  const max = Math.max(0, ...Object.values(count));
+  let top = Object.keys(count).filter((u) => count[u] === max);
+  if (top.length > 2) top = []; // empate múltiple: nadie paga
+  await closeSocial(top, top.length ? `🗳️ El grupo eligió a ${top.map((u) => nameOf(S.players[u])).join(" y ")} (${plural(max, "voto")})` : "🗳️ Empate: esta vez nadie paga", [], 1);
+}
+
+async function closeSocial(losers, summary, moves = [], level = 2) {
+  if (H.phase !== "social") return;
+  H.phase = "awarding";
+  stopHostTimer();
+  const title = SOCIAL[H.social.type].title;
+  await writeState({ phase: "awarding", social: null, judge: null, endsAt: null, event: summary });
+  renderTurnBar();
+  popup(`sor-${H.social.id}`, `${SOCIAL[H.social.type].emoji} ${title}`, "", { log: true });
+  hostLog(escapeHtml(summary), true);
+  await sleep(1200);
+  // Varios a la vez: un solo anuncio para no alargar el juego.
+  const many = losers.length > 1;
+  for (const uid of losers) await punish(uid, level, `por ${title}`, true, many);
+  if (many && S.cfg.drinks) await announce(`🍻 ¡Salud! ${losers.map((u) => nameOf(S.players[u])).join(", ")}`, 2400);
+  if (await runMovePipeline(moves)) return;
+  await endRetos();
 }
 
 // ---------------------------------------------------------------------------
 // 14. ANFITRIÓN: META, PODIO, BORRADO Y REVANCHA
 // ---------------------------------------------------------------------------
 function finalRanking() {
-  return playerList().sort((a, b) => {
+  return gamers().sort((a, b) => {
     if (a.uid === H.winner) return -1;
     if (b.uid === H.winner) return 1;
     return ((b.pos || 1) + (b.stars || 0)) - ((a.pos || 1) + (a.stars || 0)) || (b.stars || 0) - (a.stars || 0);
@@ -1209,13 +1660,15 @@ function finalRanking() {
 }
 
 async function finishGame() {
+  if (H.phase === "finished") return;
   stopHostTimer();
-  setNextControls(false);
+  closePopup();
+  $("btn-board-next-step").classList.add("hidden");
   H.phase = "finished";
   H.busy = false;
   const ranking = finalRanking();
   const podium = ranking.slice(0, 3).map((p) => p.uid);
-  await writeState({ phase: "finished", winner: H.winner, podium });
+  await writeState({ phase: "finished", winner: H.winner, podium, next: null, judge: null, social: null, mgRank: null, event: "🏆 ¡Tenemos campeón!" });
   await update(rref("meta"), { status: "finished" });
   const w = S.players[H.winner];
   SFX.fanfare();
@@ -1241,8 +1694,8 @@ function renderPodium(ranking) {
   }).join("");
   $("podium-list").innerHTML = ranking.map((p, i) => `
     <div class="lb-row ${i === 0 ? "first" : ""}">
-      <span>${i + 1}. ${p.avatar} ${escapeHtml(p.name)} <small class="text-muted">${LEVELS[p.level] ? LEVELS[p.level].label : ""}</small></span>
-      <span>📍 ${p.pos || 1} + ⭐ ${p.stars || 0} bonus = ${(p.pos || 1) + (p.stars || 0)}</span>
+      <span>${i + 1}. ${p.avatar} ${escapeHtml(p.name)}</span>
+      <span>📍 ${p.pos || 1} + ⭐ ${p.stars || 0} bonus = ${(p.pos || 1) + (p.stars || 0)}${S.cfg.drinks ? ` · 🥃${p.shots || 0} 🍻${p.sips || 0}` : ""}</span>
     </div>`).join("");
 }
 
@@ -1261,6 +1714,7 @@ async function wipeRoom() {
   S.role = null;
   S.pin = null;
   S.players = {};
+  S.cfg = { ...DEFAULT_CFG };
   setPinLabels(null);
   showView("view-landing");
   toast("🧹 Sala terminada y borrada de Firebase.");
@@ -1279,9 +1733,8 @@ function armWipe(btn, defaultText) {
 
 function resetHostMemory() {
   stopHostTimer();
-  H.round = 0; H.phase = "lobby"; H.nextAction = null; H.usedQ = {}; H.assign = {}; H.answers = {};
-  H.stealChoices = {}; H.mgSubs = {}; H.mgRanking = []; H.mgDQ = new Set(); H.displayPos = {};
-  H.busy = false; H.itemQueue = []; H.questionClosed = false; H.mgClosed = false; H.winner = null; H.log = []; H.mg = null;
+  closePopup();
+  resetHostState();
 }
 
 async function replayGame() {
@@ -1291,10 +1744,11 @@ async function replayGame() {
     patch[`players/${p.uid}/stars`] = 0;
     patch[`players/${p.uid}/items`] = { shield: 0, double: 0, freeze: 0 };
     patch[`players/${p.uid}/doubleActive`] = false;
-    patch[`players/${p.uid}/lastResult`] = null;
+    ["shots", "sips", "drink"].forEach((k) => { patch[`players/${p.uid}/${k}`] = null; });
     patch[`players/${p.uid}/lastMg`] = null;
   });
-  patch.assign = null; patch.answers = null; patch.steal = null; patch.mg = null; patch.itemUse = null;
+  ["answers", "steal", "mg", "socialIn", "secret", "secretShot", "modCmd", "itemUse"].forEach((k) => { patch[k] = null; });
+  patch["config/ready"] = false;
   patch.state = { phase: "lobby", round: 0 };
   patch["meta/status"] = "lobby";
   await update(rref(), patch);
@@ -1323,30 +1777,34 @@ async function hostResume() {
     H.phase = "finished";
     return;
   }
+  H.lap = st.lap || 1;
+  H.turnInLap = st.turnInLap || 0;
+  H.played = st.played || {};
+  H.turnUid = st.turnUid || null;
+  H.nextUid = st.nextUid || null;
+  H.lastModShotLap = st.lastModShotLap || 0;
   buildBoard();
-  renderLeaderboard();
   showView("view-board-game");
   H.phase = "round-end";
-  H.nextAction = "question";
-  setBoardHeader(`RONDA ${H.round} • PAUSA`, "♻️ Partida recuperada. Continúa con una nueva pregunta.");
-  $("board-live-feed").innerHTML = "";
-  await writeState({ phase: "round-end" });
-  setNextControls(true, `➡️ Continuar a la Ronda ${H.round + 1}`);
+  await writeState({ phase: "round-end", mg: null, social: null, judge: null, mgRank: null, stealers: null, event: "♻️ Partida recuperada" });
+  renderTurnBar();
+  await setNext("➡️ Siguiente turno", "turn");
 }
 
 async function onNextStep() {
-  const btn = $("btn-board-next-step");
-  if (btn.disabled) return;
-  btn.disabled = true;
+  const action = H.nextAction;
+  if (!action) return;
+  H.nextAction = null;
+  $("btn-board-next-step").disabled = true;
   SFX.click();
   try {
-    if (H.nextAction === "minigame") await startMinigame();
-    else if (H.nextAction === "award") await awardMinigame();
-    else if (H.nextAction === "question") await startQuestionRound();
+    if (action === "minigame") await startMinigame();
+    else if (action === "award") await awardMinigame();
+    else await startTurn();
   } catch (err) {
-    console.error(err);
-    toast("Error: " + (err.code || err.message));
-    btn.disabled = false;
+    hostError(err);
+    H.nextAction = action;
+    $("btn-board-next-step").disabled = false;
   }
 }
 
@@ -1355,35 +1813,43 @@ async function onNextStep() {
 // ---------------------------------------------------------------------------
 function me() { return S.players[S.uid] || null; }
 
+// Marca presencia; se vuelve a armar cada vez que el celular se reconecta.
+async function armPresence() {
+  if (S.role !== "player" || !S.pin || !S.uid) return;
+  try {
+    await onDisconnect(rref(`players/${S.uid}/online`)).set(false);
+    await update(rref(`players/${S.uid}`), { online: true });
+  } catch (e) { console.warn(e); }
+}
+
 async function enterAsPlayer() {
   S.role = "player";
   clearListeners();
   setPinLabels(S.pin);
-  const myRef = rref(`players/${S.uid}`);
-  try {
-    await onDisconnect(ref(S.db, `${roomPath("players")}/${S.uid}/online`)).set(false);
-    await update(myRef, { online: true });
-  } catch (e) { console.warn(e); }
+  await armPresence();
   listen(rref("meta"), (snap) => {
-    if (!snap.exists() && S.role === "player") {
-      kickedOut("🛑 El anfitrión terminó la sala. ¡Gracias por jugar!");
-    }
+    if (!snap.exists() && S.role === "player") kickedOut("🛑 El anfitrión terminó la sala. ¡Gracias por jugar!");
+  });
+  listen(rref("config"), (snap) => {
+    S.cfg = { ...DEFAULT_CFG, ...(snap.val() || {}) };
+    renderPlayerHud();
+    handlePlayerUpdate();
   });
   listen(rref("players"), (snap) => {
     S.players = snap.val() || {};
     renderPlayerHud();
     handlePlayerUpdate();
+    showDrink();
   });
-  listen(rref(`assign/${S.uid}`), (snap) => {
-    P.assign = snap.val();
-    handlePlayerUpdate();
+  listen(rref(`secret/${S.uid}`), (snap) => {
+    P.secret = snap.val();
+    if (!P.secret) $("secret-modal").classList.add("hidden");
+    renderSecretButton();
   });
   listen(rref("state"), (snap) => {
     S.state = snap.val() || { phase: "lobby", round: 0 };
     handlePlayerUpdate();
   });
-  const p = me();
-  if (p) renderPlayerHud();
   showView("view-mobile-lobby-wait");
 }
 
@@ -1393,23 +1859,107 @@ function kickedOut(msg) {
   S.role = null;
   S.state = null;
   S.players = {};
+  S.cfg = { ...DEFAULT_CFG };
   P.renderedKey = null;
+  P.modKey = null;
+  P.secret = null;
+  $("secret-modal").classList.add("hidden");
+  $("drink-modal").classList.add("hidden");
   setPinLabels(null);
   showView("view-landing");
   toast(msg, 4500);
 }
+
+function isMod() { return !!S.uid && S.cfg.modUid === S.uid; }
+function iPlay() { return gamers().some((p) => p.uid === S.uid); }
 
 function renderPlayerHud() {
   const p = me();
   if (!p) return;
   $("my-avatar-preview").textContent = p.avatar;
   $("my-name-preview").textContent = p.name;
-  $("my-level-badge").textContent = "🧠 Banco común";
+  $("my-level-badge").textContent = isMod() ? "👑 Eres el moderador" : "🎲 Jugador";
   $("hud-mob-avatar").textContent = p.avatar;
   $("hud-mob-name").textContent = p.name;
-  $("hud-mob-pos").textContent = String(Math.min(GOAL, p.pos || 1));
+  $("hud-mob-pos").textContent = `${Math.min(goal(), p.pos || 1)}/${goal()}`;
   $("hud-mob-stars").textContent = String(p.stars || 0);
+  $("tab-mod").classList.toggle("hidden", !isMod());
+  if (!isMod() && P.tab === "mod") setTab("play");
   renderItemsBar();
+  if (S.role === "player" && S.state && S.state.phase !== "lobby") {
+    if (S.boardGoal !== goal() || !$("tile-1")) buildBoard(); else renderTokens();
+    $("mob-leaderboard").innerHTML = leaderboardHtml();
+  }
+}
+
+function setTab(tab) {
+  P.tab = tab;
+  ["play", "board", "mod"].forEach((t) => {
+    $(`tab-${t}`).classList.toggle("selected", t === tab);
+    $(`mob-tab-${t}`).classList.toggle("hidden", t !== tab);
+  });
+  if (tab === "board") {
+    const tile = $(`tile-${(me() || {}).pos || 1}`);
+    if (tile) tile.scrollIntoView({ block: "center" });
+  }
+}
+
+function renderTurnStrip() {
+  const st = S.state || {};
+  const t = S.players[st.turnUid];
+  const n = S.players[st.nextUid];
+  $("mob-turn-now").innerHTML = t ? (st.turnUid === S.uid ? "🎯 ¡ES TU TURNO!" : `🎯 Turno de ${nameHtml(t)}`) : "";
+  $("mob-turn-next").innerHTML = n ? (st.nextUid === S.uid ? "Sigues tú" : `Sigue ${nameHtml(n)}`) : "";
+  $("mob-event").textContent = st.event || "";
+  $("mob-turn-strip").classList.toggle("mine", st.turnUid === S.uid);
+}
+
+// Aviso de trago en el celular de quien le toca.
+function showDrink() {
+  const p = me();
+  if (!p || !p.drink) return;
+  const key = `spt_drink_${S.pin}`;
+  if (localStorage.getItem(key) === p.drink.id) return;
+  $("drink-title").textContent = `Te toca: ${p.drink.text}`;
+  $("drink-why").textContent = p.drink.why || "";
+  $("drink-modal").classList.remove("hidden");
+  $("btn-drink-ok").onclick = () => {
+    localStorage.setItem(key, p.drink.id);
+    $("drink-modal").classList.add("hidden");
+  };
+  if (navigator.vibrate) navigator.vibrate(150);
+}
+
+// Todos reciben un sobre igual, sin sonido, para que nadie note quién trae el shot.
+function secretKey() { return `spt_secret_${S.pin}_${P.secret ? P.secret.lap : 0}`; }
+function renderSecretButton() {
+  const show = P.secret && localStorage.getItem(secretKey()) !== "1";
+  $("btn-secret").classList.toggle("hidden", !show);
+}
+function openSecret() {
+  if (!P.secret) return;
+  const mod = S.players[S.cfg.modUid];
+  const pick = P.secret.pick && mod;
+  $("secret-title").textContent = pick ? "¡Te tocó el poder!" : "Esta ronda no te tocó";
+  $("secret-desc").textContent = pick
+    ? `Puedes mandarle un shot a ${mod.name}, el moderador. Nadie sabrá que fuiste tú.`
+    : "Otra persona trae el shot secreto. Disimula y no digas nada.";
+  $("btn-secret-a").textContent = pick ? "🥃 Mandar el shot" : "😏 Entendido";
+  $("btn-secret-b").textContent = pick ? "Perdonarlo" : "Cerrar";
+  const close = () => {
+    localStorage.setItem(secretKey(), "1");
+    $("secret-modal").classList.add("hidden");
+    renderSecretButton();
+  };
+  $("btn-secret-a").onclick = async () => {
+    if (pick) {
+      try { await push(rref("secretShot"), { lap: P.secret.lap }); }
+      catch (err) { toast("No se envió, intenta otra vez."); return; }
+    }
+    close();
+  };
+  $("btn-secret-b").onclick = close;
+  $("secret-modal").classList.remove("hidden");
 }
 
 function renderItemsBar() {
@@ -1423,7 +1973,7 @@ function renderItemsBar() {
   bar.classList.toggle("hidden", !has);
   if (!has) { bar.innerHTML = ""; return; }
   if (P.freezePicking) {
-    const others = playerList().filter((x) => x.uid !== S.uid);
+    const others = gamers().filter((x) => x.uid !== S.uid);
     bar.innerHTML = `<div style="width:100%"><strong>❄️ ¿A quién congelas? (-2 casillas)</strong></div>` +
       others.map((o) => `<button type="button" class="btn btn-blue btn-sm item-btn" data-freeze="${o.uid}">${o.avatar} ${escapeHtml(o.name)} (${o.pos || 1})</button>`).join("") +
       `<button type="button" class="btn btn-ghost btn-sm item-btn" data-freeze-cancel="1">Cancelar</button>`;
@@ -1477,95 +2027,104 @@ function clearPlayerTimers() {
 
 function answeredKey(round) { return `spt_ans_${S.pin}_${round}_${S.uid}`; }
 
+// Dibuja un paso una sola vez y lleva al jugador a la pestaña donde debe actuar.
+function once(key, tab, fn) {
+  if (P.renderedKey === key) return;
+  clearPlayerTimers();
+  P.renderedKey = key;
+  if (tab) setTab(tab);
+  fn();
+}
+
 function handlePlayerUpdate() {
   if (S.role !== "player") return;
   const st = S.state || { phase: "lobby" };
-  const p = me();
-  if (!p) return;
-  const phase = st.phase;
-  if (phase === "lobby") {
+  if (!me()) return;
+  if (st.phase === "lobby") {
     clearPlayerTimers();
     P.renderedKey = "lobby";
     showView("view-mobile-lobby-wait");
+    renderLobbyWait();
     return;
   }
   showView("view-mobile-game");
+  if (!$("tile-1")) renderPlayerHud();
+  renderTurnStrip();
+  renderPlayStep(st);
+  renderModPanel(st);
+}
+
+function renderPlayStep(st) {
+  const phase = st.phase;
+  const p = me();
+  const turn = S.players[st.turnUid];
+  const mine = st.turnUid === S.uid;
+  if (phase === "finished") {
+    const place = (st.podium || []).indexOf(S.uid);
+    once(`fin-${st.winner}`, "play", () => {
+      if (st.winner === S.uid) { showWait("🏆", "¡GANASTE LA FIESTA!", "Llegaste al Castillo Meta. ¡Eres el campeón!"); SFX.fanfare(); celebrate(); }
+      else if (place >= 0) showWait(MEDALS[place], `¡Lugar ${place + 1} en el podio!`, "¡Gran partida! Mira el podio en la TV.");
+      else showWait("🎉", "¡Fin de la partida!", "Mira el podio final en la pantalla principal.");
+    });
+    return;
+  }
+  if (phase === "turn" && turn) {
+    once(`turn-${st.round}`, "play", () => {
+      showWait(turn.avatar, mine ? "¡Es tu turno!" : `Turno de ${turn.name}`, mine ? "Prepárate, viene tu pregunta." : "Verás la pregunta, pero solo contesta quien tiene el turno.");
+      if (mine && navigator.vibrate) navigator.vibrate([150, 80, 150]);
+    });
+    return;
+  }
   if (phase === "question") {
-    const a = P.assign;
-    const answered = localStorage.getItem(answeredKey(st.round)) === "1";
-    if (a && a.round === st.round && !answered) {
-      const key = `q-${st.round}-${a.idx}`;
-      if (P.renderedKey !== key) renderQuestion(a, st, key);
-      return;
-    }
-    if (P.renderedKey !== `qwait-${st.round}`) {
-      clearPlayerTimers();
-      P.renderedKey = `qwait-${st.round}`;
-      showWait("⏳", answered ? "¡Respuesta Enviada!" : "Espera la siguiente pregunta", answered ? "Esperando a los demás jugadores..." : "Te tocará pregunta en la próxima ronda.");
-    }
+    const sent = mine && localStorage.getItem(answeredKey(st.round)) === "1";
+    once(`q-${st.round}-${sent}`, "play", () => {
+      if (sent) showWait("⏳", "¡Respuesta enviada!", "Mira la pantalla principal.");
+      else renderQuestion(st, mine);
+    });
     return;
   }
   if (phase === "steal") {
-    const isStealer = st.stealers && st.stealers[S.uid];
-    if (isStealer && P.stealDoneRound !== st.round) {
-      if (P.renderedKey !== `steal-${st.round}`) renderStealTargets(st);
-      return;
-    }
-    if (P.renderedKey !== `stealwait-${st.round}-${!!isStealer}`) {
-      clearPlayerTimers();
-      P.renderedKey = `stealwait-${st.round}-${!!isStealer}`;
-      showWait("🏴‍☠️", "¡Robo Pirata en curso!", isStealer ? "Elegiste a tu víctima. ¡Mira la TV!" : "Mira la pantalla principal… ¿te robarán a ti?");
-    }
+    const choosing = st.stealers && st.stealers[S.uid] && P.stealDoneRound !== st.round;
+    once(`steal-${st.round}-${!!choosing}`, "play", () => {
+      if (choosing) renderStealTargets(st);
+      else showWait("🏴‍☠️", "¡Casilla Pirata!", "Van a robar 3 casillas. Mira la pantalla principal.");
+    });
     return;
   }
   if (phase === "minigame" && st.mg) {
-    if (P.mgDoneId !== st.mg.id) {
-      if (P.renderedKey !== `mg-${st.mg.id}`) renderMinigamePhone(st.mg);
-      return;
-    }
-    if (P.renderedKey !== `mgwait-${st.mg.id}`) {
-      clearPlayerTimers();
-      P.renderedKey = `mgwait-${st.mg.id}`;
-      showWait("📨", "¡Resultado enviado!", "Esperando a que terminen los demás…");
-    }
+    if (!iPlay()) { once(`mgno-${st.mg.id}`, null, () => showWait("🎮", MINIGAMES[st.mg.type].title, "Los jugadores están en el mini reto.")); return; }
+    if (P.mgDoneId !== st.mg.id) once(`mg-${st.mg.id}`, "play", () => renderMinigamePhone(st.mg));
+    else once(`mgwait-${st.mg.id}`, null, () => showWait("📨", "¡Resultado enviado!", "Esperando a que terminen los demás…"));
     return;
   }
-  if (phase === "finished") {
-    clearPlayerTimers();
-    const podium = st.podium || [];
-    const place = podium.indexOf(S.uid);
-    const key = `fin-${st.winner}-${place}`;
-    if (P.renderedKey !== key) {
-      P.renderedKey = key;
-      if (st.winner === S.uid) { showWait("🏆", "¡GANASTE LA FIESTA!", "Llegaste al Castillo Meta. ¡Eres el campeón!"); SFX.fanfare(); celebrate(); }
-      else if (place >= 0) showWait(["🥇", "🥈", "🥉"][place], `¡Lugar ${place + 1} en el podio!`, "¡Gran partida! Mira el podio en la TV.");
-      else showWait("🎉", "¡Fin de la partida!", "Mira el podio final en la pantalla principal.");
-    }
+  if (phase === "social" && st.social) {
+    const s = st.social;
+    once(`so-${s.id}-${s.stage}-${s.text}`, "play", () => renderSocialPhone(s));
     return;
   }
-  // resolving | results | minigame-intro | mg-results | awarding | round-end
-  clearPlayerTimers();
-  const key = `${phase}-${st.round}-${JSON.stringify(p.lastResult || {})}-${JSON.stringify(p.lastMg || {})}`;
-  if (P.renderedKey === key) return;
-  P.renderedKey = key;
-  if (phase === "minigame-intro") { showWait("🎮", "¡MINIJUEGO PARA TODOS!", "Prepárate… ¡mira la TV!"); return; }
-  if (["mg-results", "awarding"].includes(phase) || (phase === "round-end" && p.lastMg && p.lastMg.round === st.round)) {
+  if (phase === "minigame-intro") {
+    once(`mgi-${st.round}`, "play", () => showWait("🎮", "¡Mini reto!", "Prepárate y mira la pantalla principal."));
+    return;
+  }
+  if (["mg-results", "awarding", "round-end"].includes(phase)) {
     const lm = p.lastMg;
-    if (lm && lm.round === st.round && lm.place > 0) {
-      showWait(lm.prize > 0 ? ["🥇", "🥈", "🥉"][lm.place - 1] : "👏", lm.prize > 0 ? `¡Lugar ${lm.place}! +${lm.prize} casillas` : `Lugar ${lm.place}`, lm.scoreText || "");
-    } else if (phase === "mg-results") showWait("🏅", "Resultados del minijuego", "Mira quién ganó en la pantalla principal.");
-    else showWait("😅", "Esta vez no hubo premio", "¡En el siguiente minijuego te va mejor!");
+    const won = lm && lm.round === st.round && lm.prize > 0;
+    once(`mgr-${st.round}-${!!won}`, null, () => {
+      if (won) showWait(MEDALS[lm.place - 1], `¡Lugar ${lm.place}! +${plural(lm.prize, "casilla")}`, "Tu ficha ya va avanzando en el tablero.");
+      else showWait("🏅", "Resultados del mini reto", "Míralos en la pantalla principal.");
+    });
     return;
   }
-  const lr = p.lastResult;
-  if (lr && lr.round === st.round) {
-    if (lr.steps > 0 && lr.role === "steal") showWait("⚡", `¡Robaste el avance! +${lr.steps}`, `Fuiste el más rápido en acertar (${lr.seconds} s).`);
-    else if (lr.steps > 0) showWait("🎯", `¡Avanzas ${lr.steps} casilla${lr.steps > 1 ? "s" : ""}!`, `Acertaste en ${lr.seconds} s.`);
-    else if (lr.correct) showWait("✅", "¡Correcto!", "Acertaste, pero el turno era de otro jugador o alguien fue más rápido.");
-    else showWait("❌", lr.answered ? "¡Uy, incorrecto!" : "¡Se acabó el tiempo!", `La respuesta correcta era: ${lr.correctText}`);
-  } else {
-    showWait("👀", "Mira la pantalla principal", "Las fichas se están moviendo…");
-  }
+  const r = st.result;
+  const rp = r && S.players[r.uid];
+  if (!rp) { once(`idle-${st.round}`, null, () => showWait("👀", "Mira la pantalla principal", "")); return; }
+  once(`res-${st.round}`, "play", () => {
+    const who = r.uid === S.uid ? "Tú" : rp.name;
+    showWait(r.ok ? "✅" : "❌",
+      r.ok ? `${who === "Tú" ? "¡Avanzas" : `${who} avanza`} ${plural(r.steps, "casilla")}!` : `${who === "Tú" ? "No avanzas" : `${who} no avanza`}`,
+      `La respuesta correcta era: ${r.correctText}`);
+    if (r.uid === S.uid) { if (r.ok) SFX.coin(); else SFX.wrong(); }
+  });
 }
 
 function showWait(icon, title, desc) {
@@ -1576,74 +2135,208 @@ function showWait(icon, title, desc) {
 }
 
 // ---------------------------------------------------------------------------
-// 16. JUGADOR: PREGUNTA DE OPCIÓN MÚLTIPLE
+// 15B. MODERADOR: CONFIGURACIÓN INICIAL Y PESTAÑA DE CONTROL
 // ---------------------------------------------------------------------------
-function renderQuestion(a, st, key) {
-  clearPlayerTimers();
-  P.renderedKey = key;
-  const q = bank()[a.idx];
-  if (!q) { showWait("⚠️", "No se encontró tu pregunta", "Recarga la página."); return; }
-  const isTurn = st.turnUid === S.uid;
-  $("mob-q-category").textContent = isTurn ? "🎯 ¡ES TU TURNO!" : "⚡ ¡Roba el avance si el turno falla!";
-  $("mob-q-level").textContent = "⭐".repeat(q.d) + ` · +${q.d} casilla${q.d > 1 ? "s" : ""}`;
+function renderLobbyWait() {
+  const mod = isMod();
+  $("setup-card").classList.toggle("hidden", !mod);
+  const boss = S.players[S.cfg.modUid];
+  $("lobby-wait-text").textContent = mod
+    ? "Fuiste el primero en conectarte: tú pones las reglas y decides quién cumple."
+    : boss ? `👑 ${boss.name} es el moderador. ${S.cfg.ready ? "Ya casi empezamos…" : "Está eligiendo las reglas…"}` : "Esperando a que inicien la partida…";
+  if (mod && !P.setupOpen) { P.setupOpen = true; renderSetup($("setup-body"), true); }
+  if (!mod) P.setupOpen = false;
+  $("setup-players").innerHTML = mod ? `<div class="feed-title mt-1">Conectados (${playerList().length})</div><div class="roster-grid compact">${playerList().map((p) => `<div class="roster-chip">${nameHtml(p)}</div>`).join("")}</div>` : "";
+}
+
+const SETUP_QUESTIONS = [
+  { key: "drinks", adult: true, label: "🍻 ¿Incluir juegos para beber y castigos de tomar?" },
+  { key: "secretShot", adult: true, needs: "drinks", label: "🤫 ¿Permitir shots secretos al moderador?" },
+  { key: "spicy", adult: true, needs: "social", label: "🌶️ ¿Incluir preguntas y retos picantes?" },
+  { key: "social", label: "🎭 ¿Incluir verdad o reto, caricachupas y juegos de grupo?" },
+  { key: "physical", label: "🦘 ¿Incluir retos físicos? (salen muy poco)" },
+  { key: "modPlays", label: "👑 ¿El moderador también juega?" }
+];
+
+function renderSetup(box, initial) {
+  const draft = { ...S.cfg };
+  const allowed = (q) => (!q.adult || draft.youngest >= ADULT_AGE) && (!q.needs || draft[q.needs]);
+  const draw = () => {
+    const known = draft.youngest > 0;
+    box.innerHTML = `
+      <div class="form-group"><label for="setup-age">¿Cuántos años tiene la persona más joven que va a jugar?</label>
+        <input type="number" id="setup-age" min="1" max="99" inputmode="numeric" placeholder="Ej. 25" value="${known ? draft.youngest : ""}" /></div>
+      ${known && draft.youngest < ADULT_AGE ? `<p class="setup-note">Hay menores de ${ADULT_AGE}: los juegos para beber y los picantes quedan apagados.</p>` : ""}
+      ${SETUP_QUESTIONS.map((q) => `<div class="setup-row${allowed(q) ? "" : " off"}"><span>${q.label}</span>
+        <span class="yesno"><button type="button" data-set="${q.key}" data-v="1" class="${allowed(q) && draft[q.key] ? "on" : ""}" ${allowed(q) ? "" : "disabled"}>Sí</button>
+        <button type="button" data-set="${q.key}" data-v="" class="${allowed(q) && draft[q.key] ? "" : "on"}" ${allowed(q) ? "" : "disabled"}>No</button></span></div>`).join("")}
+      ${initial ? `<div class="setup-row"><span>🏁 ¿De cuántas casillas es el tablero?</span><span class="yesno">
+        ${GOALS.map((g) => `<button type="button" data-goal="${g}" class="${draft.goal === g ? "on" : ""}">${g}</button>`).join("")}</span></div>` : ""}
+      <button type="button" class="btn btn-green btn-lg btn-block push-btn mt-1" data-save="1" ${known ? "" : "disabled"}>${initial ? "🏁 Guardar y comenzar" : "💾 Guardar cambios"}</button>
+      ${initial ? `<p class="text-sm text-muted mt-05">Comienza cuando ya estén todos conectados.</p>` : ""}`;
+    const age = box.querySelector("#setup-age");
+    age.addEventListener("change", () => {
+      const v = Math.max(0, Math.min(99, parseInt(age.value, 10) || 0));
+      const wasAdult = draft.youngest >= ADULT_AGE;
+      draft.youngest = v;
+      if (v < ADULT_AGE) { draft.drinks = false; draft.spicy = false; draft.secretShot = false; }
+      else if (!wasAdult) { draft.drinks = true; draft.secretShot = true; }
+      draw();
+    });
+    age.addEventListener("input", () => { if (age.value.length >= 2) age.blur(); });
+    box.querySelectorAll("[data-set]").forEach((b) => b.addEventListener("click", () => { draft[b.getAttribute("data-set")] = !!b.getAttribute("data-v"); SFX.click(); draw(); }));
+    box.querySelectorAll("[data-goal]").forEach((b) => b.addEventListener("click", () => { draft.goal = Number(b.getAttribute("data-goal")); SFX.click(); draw(); }));
+    box.querySelector("[data-save]").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      const out = { ready: true, youngest: draft.youngest };
+      SETUP_QUESTIONS.forEach((q) => { out[q.key] = !!(allowed(q) && draft[q.key]); });
+      if (initial) out.goal = draft.goal;
+      try {
+        await update(rref("config"), out);
+        if (initial) await sendMod({ type: "start" });
+        else toast("✅ Reglas actualizadas");
+      } catch (err) { toast("No se guardó, intenta otra vez."); }
+      e.target.disabled = false;
+    });
+  };
+  draw();
+}
+
+function renderModPanel(st) {
+  if (!isMod()) return;
+  const judge = st.judge;
+  // Lleva al moderador a su pestaña cuando hay algo que decidir.
+  const need = judge ? `j-${judge.id}` : null;
+  if (need && P.modNeed !== need) setTab("mod");
+  P.modNeed = need;
+  $("tab-mod").classList.toggle("alert", !!(judge || st.next));
+  const skippable = ["question", "minigame", "social"].includes(st.phase);
+  const sel = S.players[P.modSel] ? P.modSel : null;
+  const drinks = S.cfg.drinks;
+  const html = `
+    ${st.next ? `<button type="button" class="btn btn-gold btn-lg btn-block push-btn" data-cmd="next">${escapeHtml(st.next)}</button>` : ""}
+    ${st.social && st.social.text ? `<p class="mt-05"><strong>${escapeHtml(st.social.text)}</strong></p>` : ""}
+    ${judgeHtml(judge)}${dqHtml(st.mgRank)}
+    ${skippable ? `<button type="button" class="btn btn-ghost btn-sm btn-block mt-05" data-cmd="skip">⏭️ Saltar esto</button>` : ""}
+    <div class="feed-title mt-1">Quitar casillas o mandar un shot: elige a alguien</div>
+    <div class="roster-grid compact">${playerList().map((p) => `<button type="button" class="roster-chip${p.uid === sel ? " picked" : ""}${p.out ? " offline" : ""}" data-sel="${p.uid}">${nameHtml(p)}
+      <span class="chip-level">📍${p.pos || 1}${drinks ? ` 🥃${p.shots || 0} 🍻${p.sips || 0}` : ""}${p.sober ? " 🥤" : ""}</span></button>`).join("")}</div>
+    ${sel ? `<div class="mod-actions mt-05">
+      ${drinks ? `<button type="button" class="btn btn-purple btn-sm" data-act="shot">🥃 Shot</button><button type="button" class="btn btn-blue btn-sm" data-act="sip">🍻 Traguito</button>` : ""}
+      <button type="button" class="btn btn-red btn-sm" data-act="back">➖ Quitar 2</button>
+      <button type="button" class="btn btn-green btn-sm" data-act="fwd">➕ Dar 2</button>
+      <button type="button" class="btn btn-white btn-sm" data-act="pause">${S.players[sel].out ? "▶️ Reactivar" : "💤 Pausar"}</button>
+      ${sel !== S.uid ? `<button type="button" class="btn btn-white btn-sm" data-act="crown">👑 Pasar corona</button>` : ""}</div>` : ""}`;
+  if (P.modKey === html) return;
+  P.modKey = html;
+  const box = $("mod-panel");
+  box.innerHTML = html;
+  bindModeration(box);
+  box.querySelectorAll("[data-cmd]").forEach((b) => b.addEventListener("click", () => { b.disabled = true; sendMod({ type: b.getAttribute("data-cmd") }); }));
+  box.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click", () => {
+    const uid = b.getAttribute("data-sel");
+    P.modSel = P.modSel === uid ? null : uid;
+    SFX.click();
+    renderModPanel(S.state);
+  }));
+  box.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => {
+    const type = b.getAttribute("data-act");
+    sendMod({ type, target: sel });
+    toast(`✅ Enviado: ${b.textContent} · ${S.players[sel].name}`);
+    P.modSel = null;
+    renderModPanel(S.state);
+  }));
+}
+
+function toggleRules() {
+  const box = $("mod-rules");
+  const open = box.classList.toggle("hidden");
+  if (!open) renderSetup(box, false);
+}
+
+// ---------------------------------------------------------------------------
+// 16. JUGADOR: PREGUNTA (todos la ven, solo contesta el del turno)
+// ---------------------------------------------------------------------------
+function renderQuestion(st, mine) {
+  const q = bank()[st.qIdx];
+  if (!q) { showWait("⚠️", "No se encontró la pregunta", "Recarga la página."); return; }
+  const turn = S.players[st.turnUid] || { avatar: "", name: "" };
+  $("mob-q-category").textContent = mine ? "🎯 ¡CONTESTA TÚ!" : `👀 Contesta ${nameOf(turn)}`;
+  $("mob-q-level").textContent = `${"⭐".repeat(q.d)} · +${plural(q.d, "casilla")}`;
   $("mob-q-text").textContent = q.q;
-  const letters = ["A", "B", "C", "D"];
   const box = $("mob-q-options");
   box.innerHTML = "";
-  let locked = false;
+  box.classList.toggle("readonly", !mine);
+  let locked = !mine;
+  const lock = (on) => box.querySelectorAll("button").forEach((x) => { x.disabled = on; });
   q.opts.forEach((opt, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = `btn btn-lg btn-block push-btn opt-arcade-btn opt-${i}`;
-    b.innerHTML = `<span class="opt-letter">${letters[i]}</span><span>${escapeHtml(opt)}</span>`;
+    b.innerHTML = `<span class="opt-letter">${LETTERS[i]}</span><span>${escapeHtml(opt)}</span>`;
+    b.disabled = !mine;
     b.addEventListener("click", async () => {
       if (locked) return;
       locked = true;
-      const ms = Math.round(performance.now() - P.shownAt);
       b.classList.add("chosen");
-      box.querySelectorAll("button").forEach((x) => { x.disabled = x !== b; });
+      lock(true);
       SFX.click();
       try {
-        await set(rref(`answers/${st.round}/${S.uid}`), { choice: i, ms, at: Date.now() });
+        await set(rref(`answers/${st.round}/${S.uid}`), { choice: i, at: Date.now() });
         localStorage.setItem(answeredKey(st.round), "1");
-        clearPlayerTimers();
-        P.renderedKey = `qwait-${st.round}`;
-        showWait("⏳", "¡Respuesta Enviada!", "Esperando a los demás jugadores...");
+        handlePlayerUpdate();
       } catch (err) {
         locked = false;
-        box.querySelectorAll("button").forEach((x) => { x.disabled = false; });
+        lock(false);
         toast("No se envió tu respuesta, intenta de nuevo.");
       }
     });
     box.appendChild(b);
   });
   showMobStep("mob-step-question");
-  SFX.alarm();
-  P.shownAt = performance.now();
-  const total = QUESTION_TIME_MS;
+  if (mine) SFX.alarm();
   const fill = $("mob-q-timer-fill");
   P.timerId = setInterval(() => {
-    const left = Math.min(total, st.endsAt - serverNow());
-    const pct = Math.max(0, Math.min(100, (left / total) * 100));
+    const left = st.endsAt - serverNow();
+    const pct = Math.max(0, Math.min(100, (left / QUESTION_TIME_MS) * 100));
     fill.style.width = pct + "%";
     fill.style.background = pct > 50 ? "var(--green)" : pct > 25 ? "var(--gold)" : "var(--red)";
-    if (left <= 0) {
-      clearPlayerTimers();
-      locked = true;
-      box.querySelectorAll("button").forEach((x) => { x.disabled = true; });
-      P.renderedKey = `qwait-${st.round}`;
-      showWait("⌛", "¡Se acabó el tiempo!", "Espera los resultados en la pantalla principal.");
-    }
+    if (left <= 0) { clearInterval(P.timerId); P.timerId = null; locked = true; lock(true); }
   }, 150);
+}
+
+// ---------------------------------------------------------------------------
+// 16B. JUGADOR: JUEGOS DE GRUPO
+// ---------------------------------------------------------------------------
+function renderSocialPhone(s) {
+  const def = SOCIAL[s.type];
+  const area = $("mob-mg-area");
+  $("mob-mg-title").textContent = `${def.emoji} ${def.title}`;
+  $("mob-mg-desc").textContent = def.desc;
+  let html = `<p class="social-card">${escapeHtml(s.text || "Sigan las instrucciones en voz alta.")}</p>`;
+  const picking = s.type === "tod" && s.stage === "pick";
+  if (picking && s.uid === S.uid) html += `<div class="grid-2 mt-1"><button type="button" class="btn btn-blue btn-lg push-btn" data-in="verdad">🗣️ Verdad</button><button type="button" class="btn btn-red btn-lg push-btn" data-in="reto">🔥 Reto</button></div>`;
+  if (def.vote && iPlay()) {
+    html += s.type === "nunca"
+      ? `<div class="grid-2 mt-1"><button type="button" class="btn btn-red btn-lg push-btn" data-in="si">🙋 Yo sí</button><button type="button" class="btn btn-green btn-lg push-btn" data-in="no">😇 Yo nunca</button></div>`
+      : `<div class="roster-grid compact mt-1">${gamers().map((p) => `<button type="button" class="roster-chip" data-in="${p.uid}">${nameHtml(p)}</button>`).join("")}</div>`;
+  }
+  area.innerHTML = html;
+  showMobStep("mob-step-minigame");
+  area.querySelectorAll("[data-in]").forEach((b) => b.addEventListener("click", async () => {
+    area.querySelectorAll("[data-in]").forEach((x) => { x.disabled = true; });
+    b.classList.add("picked");
+    SFX.click();
+    try { await set(rref(`socialIn/${S.uid}`), { id: s.id, v: b.getAttribute("data-in") }); }
+    catch (err) { area.querySelectorAll("[data-in]").forEach((x) => { x.disabled = false; }); toast("No se envió, intenta otra vez."); }
+  }));
 }
 
 // ---------------------------------------------------------------------------
 // 17. JUGADOR: CASILLA PIRATA (ELEGIR RIVAL)
 // ---------------------------------------------------------------------------
 function renderStealTargets(st) {
-  clearPlayerTimers();
-  P.renderedKey = `steal-${st.round}`;
-  const others = playerList().filter((x) => x.uid !== S.uid).sort((a, b) => (b.pos || 1) - (a.pos || 1));
+  const others = gamers().filter((x) => x.uid !== S.uid).sort((a, b) => (b.pos || 1) - (a.pos || 1));
   const box = $("mob-steal-targets");
   box.innerHTML = others.map((o) => {
     const shield = o.items && o.items.shield > 0 ? " 🛡️" : "";
@@ -1709,15 +2402,24 @@ function mgEndTimer(mg, onEnd, labelEl) {
   P.mgTimers.push(iv);
 }
 
+// Igual que mgEndTimer, pero busca la etiqueta en cada paso porque estos retos redibujan la pantalla.
+function mgLiveTimer(mg, onEnd) {
+  const iv = setInterval(() => {
+    const left = mg.endsAt - serverNow();
+    const el = $("mg-time");
+    if (el) el.textContent = `⏱️ ${Math.max(0, left / 1000).toFixed(1)} s`;
+    if (left <= 0) { clearInterval(iv); onEnd(); }
+  }, 100);
+  P.mgTimers.push(iv);
+}
+
 function renderMinigamePhone(mg) {
-  clearPlayerTimers();
-  P.renderedKey = `mg-${mg.id}`;
   const def = MINIGAMES[mg.type];
   $("mob-mg-title").textContent = `${def.emoji} ${def.title}`;
   $("mob-mg-desc").textContent = mg.type === "color" ? mg.challenge : def.desc;
   showMobStep("mob-step-minigame");
   if (serverNow() > mg.endsAt) { submitMg(mg, null, null, true); return; }
-  const handlers = { mash: mgMash, words: mgWords, reflex: mgReflex, clock: mgClock, jump: mgReady, color: mgReady };
+  const handlers = { mash: mgMash, words: mgWords, reflex: mgReflex, clock: mgClock, jump: mgReady, color: mgReady, anagram: mgAnagram, letters: mgLetters, math: mgQuick, stroop: mgQuick, target: mgTarget, order: mgOrder, memory: mgMemory };
   handlers[mg.type](mg);
 }
 
@@ -1751,7 +2453,7 @@ function mgWords(mg) {
     const area = $("mob-mg-area");
     const words = [];
     area.innerHTML = `<div class="big-letter">${mg.letter}</div>
-      <div class="mg-timer mt-05" id="mg-time">⏱️ 15.0 s</div>
+      <div class="mg-timer mt-05" id="mg-time">⏱️ 20.0 s</div>
       <form class="word-row mt-1" id="mg-word-form" autocomplete="off">
         <input type="text" id="mg-word-input" placeholder="Palabra con ${mg.letter}…" autocapitalize="off" autocorrect="off" spellcheck="false" />
         <button type="submit" class="btn btn-green push-btn">➕</button>
@@ -1870,6 +2572,202 @@ function mgReady(mg) {
   }, () => (mg.type === "color" ? `<p class="mt-05"><strong>${escapeHtml(mg.challenge)}</strong></p>` : ""));
 }
 
+// 7. Arma la Palabra: tres palabras con letras revueltas
+function mgAnagram(mg) {
+  mgCountdown(mg, () => {
+    const area = $("mob-mg-area");
+    let n = 0;
+    let lastMs = mg.endsAt - mg.startAt;
+    const finish = () => submitMg(mg, n ? n * 1e6 - lastMs : null, { n, ms: lastMs }, !n);
+    const next = (i) => {
+      if (i >= mg.words.length) { finish(); return; }
+      const w = mg.words[i];
+      const used = [];
+      const draw = () => {
+        area.innerHTML = `<div class="mg-timer" id="mg-time"></div><p class="mt-05">Palabra ${i + 1} de ${mg.words.length} · Pista: <strong>${escapeHtml(w.hint)}</strong></p>
+          <div class="letter-row slots">${w.mix.split("").map((_, k) => `<span class="letter-tile ${used[k] != null ? "" : "empty"}">${used[k] != null ? w.mix[used[k]].toUpperCase() : ""}</span>`).join("")}</div>
+          <div class="letter-row mt-1">${w.mix.split("").map((c, k) => `<button type="button" class="letter-tile" data-l="${k}" ${used.includes(k) ? "disabled" : ""}>${c.toUpperCase()}</button>`).join("")}</div>
+          <div class="grid-2 mt-1"><button type="button" class="btn btn-white" data-undo="1">⌫ Borrar</button><button type="button" class="btn btn-ghost" data-skip="1">Pasar ⏭️</button></div>`;
+        area.querySelectorAll("[data-l]").forEach((b) => b.addEventListener("click", () => {
+          used.push(Number(b.getAttribute("data-l")));
+          SFX.click();
+          if (used.length === w.mix.length) {
+            if (w.ok.includes(used.map((k) => w.mix[k]).join(""))) { n += 1; lastMs = Math.round(serverNow() - mg.startAt); SFX.coin(); next(i + 1); return; }
+            SFX.wrong();
+            toast("Esa no es, intenta otra vez");
+            used.length = 0;
+          }
+          draw();
+        }));
+        area.querySelector("[data-undo]").addEventListener("click", () => { used.pop(); draw(); });
+        area.querySelector("[data-skip]").addEventListener("click", () => next(i + 1));
+      };
+      draw();
+    };
+    next(0);
+    mgLiveTimer(mg, finish);
+  });
+}
+
+// 8. Letras Locas: forma muchas palabras con las mismas letras
+function mgLetters(mg) {
+  const valid = new Set((party().letras[mg.base] || "").split(" "));
+  mgCountdown(mg, () => {
+    const area = $("mob-mg-area");
+    const words = [];
+    let points = 0;
+    let letters = mg.base.split("").map((c, k) => ({ c, k }));
+    let used = [];
+    area.innerHTML = `<div class="mg-timer" id="mg-time"></div><div class="letter-row slots" id="lt-slots"></div><div class="letter-row mt-05" id="lt-keys"></div>
+      <div class="mod-actions mt-1"><button type="button" class="btn btn-white" id="lt-undo">⌫</button><button type="button" class="btn btn-white" id="lt-mix">🔀</button><button type="button" class="btn btn-green" id="lt-ok">✅ Va</button></div>
+      <p class="mt-05"><strong id="lt-pts">0</strong> puntos</p><div class="word-chips mt-05" id="lt-words"></div>`;
+    const draw = () => {
+      $("lt-slots").innerHTML = used.map((k) => `<span class="letter-tile">${mg.base[k].toUpperCase()}</span>`).join("") || `<span class="text-muted">Toca las letras (mínimo 3)</span>`;
+      $("lt-keys").innerHTML = letters.map((l) => `<button type="button" class="letter-tile" data-l="${l.k}" ${used.includes(l.k) ? "disabled" : ""}>${l.c.toUpperCase()}</button>`).join("");
+      $("lt-keys").querySelectorAll("[data-l]").forEach((b) => b.addEventListener("click", () => { used.push(Number(b.getAttribute("data-l"))); SFX.click(); draw(); }));
+    };
+    $("lt-undo").addEventListener("click", () => { used.pop(); draw(); });
+    $("lt-mix").addEventListener("click", () => { letters = shuffle(letters); draw(); });
+    $("lt-ok").addEventListener("click", () => {
+      const w = used.map((k) => mg.base[k]).join("");
+      used = [];
+      if (words.includes(w)) { toast("¡Ya la escribiste!"); SFX.wrong(); }
+      else if (w.length < 3 || !valid.has(w)) { toast(`"${w.toUpperCase()}" no vale`); SFX.wrong(); }
+      else {
+        words.push(w);
+        points += w.length - 2;
+        SFX.coin();
+        $("lt-pts").textContent = String(points);
+        $("lt-words").innerHTML = words.map((x) => `<span class="word-chip">${x}</span>`).join("");
+      }
+      draw();
+    });
+    draw();
+    mgLiveTimer(mg, () => submitMg(mg, points || null, { words }, !points));
+  });
+}
+
+// 9 y 10. Respuestas rápidas: Cálculo Relámpago y Colores Traidores
+function mgQuick(mg) {
+  mgCountdown(mg, () => {
+    const area = $("mob-mg-area");
+    let score = 0;
+    let i = 0;
+    const finish = () => submitMg(mg, Math.max(0, score), null);
+    const draw = () => {
+      let head, opts, right;
+      if (mg.type === "math") {
+        const op = mg.ops[i];
+        if (!op) { finish(); return; }
+        head = `<div class="mg-counter">${op.t}</div>`;
+        opts = op.opts.map((o) => ({ v: o, t: o }));
+        right = op.ans;
+      } else {
+        const word = pickRandom(INKS);
+        const ink = pickRandom(INKS.filter((c) => c !== word));
+        head = `<div class="mg-counter stroop" style="color:${ink.hex}">${word.name}</div>`;
+        opts = shuffle(INKS).map((c) => ({ v: c.name, t: c.name }));
+        right = ink.name;
+      }
+      area.innerHTML = `<div class="mg-timer" id="mg-time"></div>${head}<div class="grid-2 mt-1">${opts.map((o) => `<button type="button" class="btn btn-white btn-lg" data-o="${o.v}">${o.t}</button>`).join("")}</div>
+        <p class="mt-05">Aciertos: <strong>${score}</strong> (cada error resta 1)</p>`;
+      area.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => {
+        if (b.getAttribute("data-o") === String(right)) { score += 1; SFX.hop(); } else { score -= 1; SFX.wrong(); }
+        i += 1;
+        draw();
+      }));
+    };
+    draw();
+    mgLiveTimer(mg, finish);
+  });
+}
+
+// 11. Llega al Número: combina los cuatro números
+function mgTarget(mg) {
+  mgCountdown(mg, () => {
+    const area = $("mob-mg-area");
+    let nums, first, op, history;
+    const reset = () => { nums = mg.nums.slice(); first = null; op = null; history = []; };
+    const draw = () => {
+      area.innerHTML = `<div class="mg-timer" id="mg-time"></div><div class="mg-counter">🎯 ${mg.target}</div><p class="text-sm">Toca número, signo y número. Usa los cuatro.</p>
+        <div class="letter-row mt-05">${nums.map((n, k) => `<button type="button" class="letter-tile big ${first === k ? "on" : ""}" data-n="${k}">${n}</button>`).join("")}</div>
+        <div class="letter-row mt-05">${["+", "-", "×"].map((o) => `<button type="button" class="letter-tile op ${op === o ? "on" : ""}" data-op="${o}">${o}</button>`).join("")}</div>
+        <p class="text-sm mt-05">${history.join(" · ")}</p><button type="button" class="btn btn-white btn-block mt-05" data-reset="1">↩️ Empezar de nuevo</button>`;
+      area.querySelector("[data-reset]").addEventListener("click", () => { reset(); draw(); });
+      area.querySelectorAll("[data-op]").forEach((b) => b.addEventListener("click", () => { op = b.getAttribute("data-op"); SFX.click(); draw(); }));
+      area.querySelectorAll("[data-n]").forEach((b) => b.addEventListener("click", () => {
+        const k = Number(b.getAttribute("data-n"));
+        SFX.click();
+        if (first === null || op === null || first === k) { first = k; draw(); return; }
+        const r = applyOp(nums[first], op, nums[k]);
+        history.push(`${nums[first]} ${op} ${nums[k]} = ${r}`);
+        nums = nums.filter((_, x) => x !== first && x !== k).concat(r);
+        op = null;
+        first = nums.length - 1;
+        if (nums.length === 1) {
+          if (r === mg.target) { SFX.star(); submitMg(mg, Math.round(serverNow() - mg.startAt), null); return; }
+          SFX.wrong();
+          toast(`Te dio ${r}. ¡Otra vez!`);
+          reset();
+        }
+        draw();
+      }));
+    };
+    reset();
+    draw();
+    mgLiveTimer(mg, () => submitMg(mg, null, null, true));
+  });
+}
+
+// 12. En Orden: toca del 1 al 16
+function mgOrder(mg) {
+  mgCountdown(mg, () => {
+    const area = $("mob-mg-area");
+    let want = 1;
+    area.innerHTML = `<div class="mg-timer" id="mg-time"></div><p>Sigue el <strong id="or-want">1</strong></p>
+      <div class="order-grid mt-05">${shuffle(Array.from({ length: 16 }, (_, i) => i + 1)).map((n) => `<button type="button" class="letter-tile big" data-n="${n}">${n}</button>`).join("")}</div>`;
+    area.querySelectorAll("[data-n]").forEach((b) => b.addEventListener("click", () => {
+      if (Number(b.getAttribute("data-n")) !== want) { SFX.wrong(); return; }
+      b.disabled = true;
+      SFX.hop();
+      want += 1;
+      if (want > 16) { submitMg(mg, Math.round(serverNow() - mg.startAt), null); return; }
+      $("or-want").textContent = String(want);
+    }));
+    mgLiveTimer(mg, () => submitMg(mg, null, null, true));
+  });
+}
+
+// 13. Memoria de Elefante: números cada vez más largos
+function mgMemory(mg) {
+  mgCountdown(mg, () => {
+    const area = $("mob-mg-area");
+    let best = 0;
+    const finish = () => submitMg(mg, best || null, null, !best);
+    const level = (i) => {
+      const digits = mg.digits[i];
+      if (!digits) { finish(); return; }
+      area.innerHTML = `<div class="mg-timer" id="mg-time"></div><p>Memoriza:</p><div class="mg-counter">${digits}</div>`;
+      P.mgTimers.push(setTimeout(() => {
+        let typed = "";
+        const draw = () => {
+          area.innerHTML = `<div class="mg-timer" id="mg-time"></div><p>Escríbelo:</p><div class="mg-counter">${typed.padEnd(digits.length, "·")}</div>
+            <div class="keypad mt-05">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((d) => `<button type="button" class="letter-tile big" data-d="${d}">${d}</button>`).join("")}</div>`;
+          area.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => {
+            typed += b.getAttribute("data-d");
+            SFX.click();
+            if (typed.length < digits.length) { draw(); return; }
+            if (typed === digits) { best = digits.length; SFX.coin(); level(i + 1); } else { SFX.wrong(); finish(); }
+          }));
+        };
+        draw();
+      }, 900 + digits.length * 350));
+    };
+    level(0);
+    mgLiveTimer(mg, finish);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 19. ARRANQUE: AUTH ANÓNIMA, TIEMPO DEL SERVIDOR Y EVENTOS
 // ---------------------------------------------------------------------------
@@ -1883,18 +2781,25 @@ function bindUi() {
   $("btn-submit-join").addEventListener("click", () => { SFX.ensure(); submitJoin(); });
   $("input-pin").addEventListener("input", (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
   $("input-name").addEventListener("keydown", (e) => { if (e.key === "Enter") submitJoin(); });
-  $("btn-start-game").addEventListener("click", () => { SFX.ensure(); $("btn-start-game").disabled = true; startGame().catch((err) => { console.error(err); toast("Error: " + (err.code || err.message)); $("btn-start-game").disabled = false; }); });
+  $("btn-start-game").addEventListener("click", () => { SFX.ensure(); startGame().catch(hostError); });
+  $("btn-board-sound").addEventListener("click", toggleSound);
+  $("btn-board-popup").addEventListener("click", () => { SFX.click(); togglePopup(); });
+  $("btn-popup-close").addEventListener("click", closePopup);
+  ["play", "board", "mod"].forEach((t) => $(`tab-${t}`).addEventListener("click", () => { SFX.click(); setTab(t); }));
+  $("btn-mod-rules").addEventListener("click", toggleRules);
+  $("btn-secret").addEventListener("click", openSecret);
   $("btn-board-next-step").addEventListener("click", onNextStep);
-  $("btn-board-wipe").addEventListener("click", () => { if (armWipe($("btn-board-wipe"), "🛑 Terminar y Limpiar")) wipeRoom(); });
+  $("btn-board-wipe").addEventListener("click", () => { if (armWipe($("btn-board-wipe"), "🛑")) wipeRoom(); });
   $("btn-podium-wipe").addEventListener("click", () => { if (armWipe($("btn-podium-wipe"), "🛑 Terminar y Borrar Sala")) wipeRoom(); });
   $("btn-podium-replay").addEventListener("click", () => { SFX.click(); replayGame().catch((err) => toast("Error: " + (err.code || err.message))); });
-  window.matchMedia("(min-width: 700px)").addEventListener("change", () => {
-    if (S.role === "host" && $("tile-1")) buildBoard();
+  let cols = 0;
+  window.addEventListener("resize", () => {
+    if (S.role !== "host" || !$("tile-1") || cols === currentBoardCols()) return;
+    cols = currentBoardCols();
+    buildBoard();
   });
   document.addEventListener("visibilitychange", () => {
-    if (S.role === "player" && S.pin && S.uid && document.visibilityState === "visible") {
-      update(rref(`players/${S.uid}`), { online: true }).catch(() => {});
-    }
+    if (document.visibilityState === "visible") armPresence();
   });
 }
 
@@ -1923,6 +2828,8 @@ async function boot() {
   if (!window.QUESTIONS || !window.QUESTIONS.length) showAlert("⚠️ No se cargó <code>questions.js</code>. Revisa que el archivo esté junto a index.html.");
   else console.log("Banco de preguntas:", bank().length);
 
+  if (!window.PARTY) showAlert("⚠️ No se cargó <code>party.js</code>. Revisa que el archivo esté junto a index.html.");
+
   const problems = validateFirebaseConfig(firebaseConfig);
   if (problems.length) {
     showAlert("⚠️ Configuración de Firebase incompleta en app.js: " + problems.map(escapeHtml).join(" · "));
@@ -1947,6 +2854,7 @@ async function boot() {
   onValue(ref(S.db, ".info/serverTimeOffset"), (snap) => { S.serverOffset = snap.val() || 0; });
   onValue(ref(S.db, ".info/connected"), (snap) => {
     if (snap.val() === false && S.role) toast("📡 Reconectando con el servidor…", 2000);
+    if (snap.val() === true) armPresence();
   });
 
   onAuthStateChanged(S.auth, async (user) => {
